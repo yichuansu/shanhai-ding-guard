@@ -27,8 +27,10 @@ func _initialize() -> void:
 		var roster := 0
 		var ding := 0
 		var deaths := {}
+		var learned := 0
 		for s in SEEDS:
 			var result := _play(lib, kid, 1000 + s)
+			learned += int(result["learned"])
 			if result["won"]:
 				wins += 1
 				ding += int(result["ding"])
@@ -44,6 +46,7 @@ func _initialize() -> void:
 			for v: int in entries:
 				total += v
 			diag.append("进%s首领 %d 次、平均鼎 %.1f、首领漏到鼎前 %d 次" % [region, entries.size(), float(total) / maxi(entries.size(), 1), int(_boss_leaks.get(region, 0))])
+		diag.append("局末平均习得 %.1f 只" % (float(learned) / SEEDS))
 		_boss_entry.clear()
 		_boss_leaks.clear()
 		print("%s\t%d/%d\t%.1f\t%.1f\t%.1f\t%s\n    %s" % [(lib.keepers[kid] as KeeperDef).display_name, wins, SEEDS,
@@ -93,7 +96,7 @@ func _play(lib: ContentLibrary, keeper_id: StringName, seed_value: int, roster_o
 				if not run.pending_reward.is_empty():
 					RunRules.pick_reward(run, lib, 0, run.roster[0].uid if run.is_roster_full() else -1)
 				if run.finished and not run.won:
-					return {"won": false, "layer": layer, "roster": run.roster.size(), "died_at": "%s%s" % [Regions.display(Regions.for_act(run.act)), MapNode.DISPLAY[node.type]], "ding": 0}
+					return {"won": false, "layer": layer, "roster": run.roster.size(), "died_at": "%s%s" % [Regions.display(Regions.for_act(run.act)), MapNode.DISPLAY[node.type]], "ding": 0, "learned": _learned(run)}
 			MapNode.Type.SHOP:
 				var offers := RunRules.shop_offers(run, lib, node_id, unlocked)
 				for i in offers.size():
@@ -116,7 +119,11 @@ func _play(lib: ContentLibrary, keeper_id: StringName, seed_value: int, roster_o
 					RunRules.rest_heal(run)
 				else:
 					RunRules.rest_fortify(run)
-	return {"won": run.won, "layer": layer, "roster": run.roster.size(), "died_at": "", "ding": run.ding_hp}
+	return {"won": run.won, "layer": layer, "roster": run.roster.size(), "died_at": "", "ding": run.ding_hp, "learned": _learned(run)}
+
+
+func _learned(run: RunState) -> int:
+	return run.roster.filter(func(b: BeastInstance) -> bool: return b.learned != &"").size()
 
 
 func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
@@ -145,4 +152,4 @@ func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
 				if ev["type"] == "leaked" and bool(ev["boss"]):
 					_boss_leaks[region] = int(_boss_leaks.get(region, 0)) + 1
 	return {"won": sim.outcome == BattleSim.Outcome.WON, "ding_hp": sim.ding_hp, "shells": sim.shells_earned,
-		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts}
+		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "kills": sim.kill_log}

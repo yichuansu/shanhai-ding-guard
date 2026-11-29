@@ -22,7 +22,8 @@ const ROSTER_FULL := "阵容已满，先选一只放生。"
 
 # ---------- 战后 ----------
 
-## summary：{"won": bool, "ding_hp": int, "shells": int, "talismans_spent": int, "captured": Array[StringName]}
+## summary：{"won": bool, "ding_hp": int, "shells": int, "talismans_spent": int, "captured": Array[StringName],
+##           "kills": {uid: {敌方 id: 次数}}（可省略，见 Learning）}
 ## 返回结算文字。胜利且不是首领战时生成 pending_reward。
 static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int, summary: Dictionary, unlocked: Array[StringName]) -> PackedStringArray:
 	var lines := PackedStringArray()
@@ -34,6 +35,7 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 	run.shells += shells
 	run.talismans = maxi(run.talismans - int(summary.get("talismans_spent", 0)), 0)
 	lines.append("获得贝币 %d" % shells)
+	lines.append_array(Learning.apply_kills(run, lib, summary.get("kills", {})))
 	for id: StringName in summary.get("captured", []):
 		var name := beast_name(lib, id)
 		if run.add_beast(id) == null:
@@ -296,6 +298,7 @@ static func merge(run: RunState, lib: ContentLibrary, uid_a: int, uid_b: int) ->
 	if a == null or b == null or a == b or a.beast_id != b.beast_id or a.tier != b.tier or a.tier >= BeastInstance.MAX_TIER:
 		return ""
 	a.tier += 1
+	Learning.merge_into(a, b)
 	run.remove_beast(uid_b)
 	run.node_resolved = true
 	return "%s 升到 %d 阶" % [beast_name(lib, a.beast_id), a.tier]

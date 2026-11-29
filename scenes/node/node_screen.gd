@@ -256,7 +256,8 @@ func _build_release_picker() -> void:
 	var row := _row()
 	for b in Game.run.roster:
 		var def: BeastDef = Content.lib.beasts.get(b.beast_id)
-		row.add_child(_card("%s\n%s · %s" % [_beast_label(b), Elements.DISPLAY[def.element], _role(def)], _on_release_picked.bind(b.uid)))
+		var learn := Learning.describe(Content.lib, b)
+		row.add_child(_card("%s\n%s · %s%s" % [_beast_label(b), Elements.DISPLAY[def.element], _role(def), "" if learn == "" else "\n" + learn], _on_release_picked.bind(b.uid)))
 	_footer.add_child(_button("取消", func() -> void:
 		_pending_release = Callable()
 		_message.text = ""
@@ -329,7 +330,7 @@ func _name(id: StringName) -> String:
 
 
 func _beast_label(b: BeastInstance) -> String:
-	return "%s%s" % [_name(b.beast_id), "" if b.tier == 1 else "★%d" % b.tier]
+	return "%s%s%s" % [_name(b.beast_id), "" if b.tier == 1 else "★%d" % b.tier, Learning.short_tag(Content.lib, b)]
 
 
 func _row() -> HFlowContainer:

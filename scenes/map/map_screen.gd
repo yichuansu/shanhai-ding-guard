@@ -68,7 +68,7 @@ func _refresh() -> void:
 	for b in run.roster:
 		var def: BeastDef = Content.lib.beasts.get(b.beast_id)
 		var label := def.display_name if def else String(b.beast_id)
-		names.append("%s%s" % [label, "" if b.tier == 1 else "★%d" % b.tier])
+		names.append("%s%s%s" % [label, "" if b.tier == 1 else "★%d" % b.tier, Learning.short_tag(Content.lib, b)])
 	var keeper: KeeperDef = Content.lib.keepers.get(run.keeper_id)
 	_header.text = ("%s · 鼎劫 %d · " % [keeper.display_name, run.ascension] if keeper else "") + Regions.display(run.region()) + "（%d/%d）" % [run.act + 1, Regions.ORDER.size()] + " · 鼎 %d/%d · 贝币 %d · 镇鼎符 %d · 法宝 %d · 阵容（%d/%d）：%s" % [
 		run.ding_hp, run.ding_max, run.shells, run.talismans, run.relic_ids.size(),

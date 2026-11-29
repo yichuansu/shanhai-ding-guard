@@ -166,6 +166,7 @@ func merge_first_pair() -> BeastInstance:
 			var b := roster[j]
 			if a.beast_id == b.beast_id and a.tier == b.tier and a.tier < BeastInstance.MAX_TIER:
 				a.tier += 1
+				Learning.merge_into(a, b)
 				roster.remove_at(j)
 				return a
 	return null

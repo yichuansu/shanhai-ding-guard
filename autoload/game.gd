@@ -152,6 +152,7 @@ func finish_battle(sim: BattleSim) -> void:
 		"shells": sim.shells_earned,
 		"talismans_spent": sim.run_talismans_spent(),
 		"captured": sim.captured_beasts,
+		"kills": sim.kill_log,
 	}
 	var lines := RunRules.apply_battle_result(run, Content.lib, pending_node_id, summary, unlocked_beasts())
 	if not newly.is_empty():

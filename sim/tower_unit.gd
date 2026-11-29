@@ -5,6 +5,8 @@ extends RefCounted
 var slot := 0
 var instance: BeastInstance
 var def: BeastDef
+## 生效的特性：自身 + 习得（部署时快照）。
+var traits: Array[EffectDef] = []
 var position := Vector2.ZERO
 var cooldown := 0
 ## 局内等级 1..3，战斗结束即失效（和阵容阶位 ★ 是两回事）。

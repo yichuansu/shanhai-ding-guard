@@ -274,10 +274,13 @@ func _rebuild_roster() -> void:
 			b.add_theme_constant_override("icon_max_width", 56)
 			b.custom_minimum_size = Vector2(224, 84)
 		var tag := "·镇守" if def.guard_hp > 0 else ""
-		b.text = "%s·%s%s%s\n灵气 %d" % [def.display_name, Elements.DISPLAY[def.element], tag, "" if inst.tier == 1 else " ★%d" % inst.tier, def.deploy_cost]
+		b.text = "%s·%s%s%s\n灵气 %d%s" % [def.display_name, Elements.DISPLAY[def.element], tag, "" if inst.tier == 1 else " ★%d" % inst.tier, def.deploy_cost, " · 悟" if inst.learned != &"" else ""]
 		var lines: PackedStringArray = ["伤害 %d · 每 %.1f 秒 · 射程 %d" % [def.damage, def.attack_interval_ticks / BattleSim.TICKS_PER_SECOND, int(def.attack_range)]]
 		for t in def.traits:
 			lines.append(t.description)
+		var learn := Learning.describe(Content.lib, inst)
+		if learn != "":
+			lines.append(learn)
 		b.tooltip_text = "\n".join(lines)
 		b.disabled = sim.is_deployed(inst.uid)
 		b.pressed.connect(_select.bind(inst.uid))

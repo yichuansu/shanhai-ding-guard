@@ -212,6 +212,9 @@ func _show_detail(id: StringName) -> void:
 			" · 可捕获" if def.capturable else ""]))
 		for ab in def.abilities:
 			_detail.add_child(_wrap(22, Color("8e24aa"), "· " + ab.description))
+		var teach := Learning.teachable_trait(def)
+		if teach != null:
+			_detail.add_child(_wrap(22, ACCENT, "· 同一只异兽击败它 %d 次，可习得「%s」" % [Learning.kills_needed(def), teach.description]))
 	_add_recipe_hint(id)
 	var record := ""
 	match state:

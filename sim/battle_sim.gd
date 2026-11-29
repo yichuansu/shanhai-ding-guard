@@ -37,6 +37,9 @@ extends RefCounted
 ##   on_kill_nearby  / bonus_shells             radius 内有敌人被击杀时额外 amount 贝币
 ##   on_wave_end     / heal_ding                每清一波回复 amount 鼎耐久
 ##
+## 异兽特性 = 自身 traits + 习得的那一条（Learning.effective_traits，部署时快照到 TowerUnit.traits）。
+## 致命一击记在最后一次命中它的异兽名下（飞弹、溅射、引燃都算，守鼎人技能不算），见 kill_log。
+##
 ## 敌人技能（BeastDef.abilities，首领机制）：
 ##   periodic  / stun_towers   每 interval_ticks 拍定住最近的 count 只我方异兽 duration_ticks 拍
 ##   hp_below  / summon        血量首次低于 amount 时，在自身位置召唤 count 只 param_id
@@ -80,6 +83,8 @@ var enemies: Array[EnemyUnit] = []
 var towers: Dictionary = {}
 var projectiles: Array[Projectile] = []
 var captured_beasts: Array[StringName] = []
+## 本场致命一击：阵容 uid -> {敌方异兽 id: 次数}。战后交给 Learning.apply_kills。
+var kill_log: Dictionary = {}
 ## 本场出现过的敌方异兽 id（含召唤物），图鉴记"已遇见"用。
 var encountered: Dictionary = {}
 ## element(StringName) -> 已生效的档位 count（HUD 显示用）
@@ -311,7 +316,7 @@ func aura_weakening(pos: Vector2) -> float:
 func damage_against(t: TowerUnit, e: EnemyUnit) -> float:
 	var base := t.def.damage * TIER_DAMAGE_MULT[clampi(t.instance.tier, 1, BeastInstance.MAX_TIER)] * LEVEL_DAMAGE_MULT[clampi(t.level, 1, MAX_LEVEL)]
 	var bonus := t.damage_bonus + _global_damage_bonus - aura_weakening(t.position)
-	for eff in t.def.traits:
+	for eff in t.traits:
 		if eff.trigger == &"passive" and eff.op == &"bonus_vs_element" and eff.element_scope == e.def.element:
 			bonus += eff.amount
 	return base * _chart.multiplier(t.def.element, e.def.element) * (1.0 + bonus)
@@ -384,6 +389,7 @@ func _try_deploy(uid: int, slot: int) -> void:
 	t.def = def
 	t.position = battle.slots[slot]
 	t.invested = def.deploy_cost
+	t.traits = Learning.effective_traits(_beasts, inst)
 	if def.guard_hp > 0:
 		t.is_guard = true
 		var c := path.closest(t.position)
@@ -452,6 +458,7 @@ func _try_skill(target: Vector2) -> void:
 		&"damage_area":
 			for e in enemies:
 				if e.alive and enemy_position(e).distance_to(target) <= skill.radius:
+					e.last_hit_uid = -1
 					_damage_enemy(e, skill.amount)
 		&"freeze_area":
 			for e in enemies:
@@ -464,6 +471,7 @@ func _try_skill(target: Vector2) -> void:
 					strongest = e
 			if strongest != null:
 				target = enemy_position(strongest)
+				strongest.last_hit_uid = -1
 				_damage_enemy(strongest, skill.amount)
 	events.append({"type": "skill", "op": skill.op, "position": target, "radius": skill.radius})
 
@@ -660,6 +668,7 @@ func _move_projectiles() -> void:
 
 func _hit(e: EnemyUnit, p: Projectile) -> void:
 	e.hp -= p.damage
+	e.last_hit_uid = _uid_at(p.slot)
 	events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage, "crit": p.crit, "element": p.element})
 	for eff in p.on_hit:
 		match eff.op:
@@ -680,6 +689,7 @@ func _hit(e: EnemyUnit, p: Projectile) -> void:
 			&"splash":
 				for other in enemies:
 					if other != e and other.alive and enemy_position(other).distance_to(p.position) <= eff.radius:
+						other.last_hit_uid = e.last_hit_uid
 						_damage_enemy(other, p.damage * eff.amount)
 			&"ignite_nearby":
 				var nearest: EnemyUnit = null
@@ -692,6 +702,7 @@ func _hit(e: EnemyUnit, p: Projectile) -> void:
 						best = d
 						nearest = other
 				if nearest != null:
+					nearest.last_hit_uid = e.last_hit_uid
 					_apply_burn(nearest, eff.amount, eff.duration_ticks)
 	if e.hp <= 0.0:
 		_kill(e)
@@ -714,6 +725,10 @@ func _kill(e: EnemyUnit) -> void:
 	if not e.alive:
 		return
 	e.alive = false
+	if e.last_hit_uid >= 0:
+		var log: Dictionary = kill_log.get(e.last_hit_uid, {})
+		log[e.def.id] = int(log.get(e.def.id, 0)) + 1
+		kill_log[e.last_hit_uid] = log
 	spirit += e.def.spirit_reward
 	shells_earned += e.def.shell_reward
 	_resolve(e)
@@ -725,6 +740,11 @@ func _kill(e: EnemyUnit) -> void:
 		if eff.op == &"bonus_shells" and t != null and t.position.distance_to(pos) <= eff.radius:
 			shells_earned += int(eff.amount)
 			events.append({"type": "bonus_shells", "slot": t.slot, "amount": int(eff.amount)})
+
+
+func _uid_at(slot: int) -> int:
+	var t: TowerUnit = towers.get(slot)
+	return -1 if t == null else t.instance.uid
 
 
 func _towers_fire() -> void:
@@ -859,7 +879,7 @@ func _rebuild_effects() -> void:
 	for s: int in slots:
 		var t: TowerUnit = towers[s]
 		counts[t.def.element] = int(counts.get(t.def.element, 0)) + 1
-		for eff in t.def.traits:
+		for eff in t.traits:
 			_register(t, eff, eff.element_scope)
 	active_formations.clear()
 	for f in _formations:
@@ -900,7 +920,7 @@ func _recompute_bonuses() -> void:
 				continue
 			if Elements.generates(o.def.element, t.def.element):
 				bonus += _chart.generate_bonus
-			for eff in o.def.traits:
+			for eff in o.traits:
 				if eff.trigger == &"passive" and eff.op == &"adjacent_damage_pct":
 					bonus += eff.amount
 		for entry: Dictionary in passives:

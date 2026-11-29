@@ -18,6 +18,8 @@ var burn_ticks := 0
 var frozen_ticks := 0
 ## 被哪个鼎位的镇守异兽挡住，-1 表示没有。
 var blocked_by := -1
+## 最后一次命中它的我方异兽 uid，-1 表示没有（或最后是守鼎人技能）。致命一击记在这只名下。
+var last_hit_uid := -1
 ## 敌人技能状态：周期技能的下次触发拍、已触发的血线。
 var ability_next_tick: Dictionary = {}
 var ability_fired: Dictionary = {}
