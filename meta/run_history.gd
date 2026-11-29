@@ -11,7 +11,7 @@ extends RefCounted
 const MAX_ENTRIES := 30
 
 
-static func entry(run: RunState, abandoned: bool = false, daily: String = "") -> Dictionary:
+static func entry(run: RunState, abandoned: bool = false) -> Dictionary:
 	var roster: Array = []
 	for b in run.roster:
 		roster.append({"id": String(b.beast_id), "tier": b.tier, "learned": String(b.learned)})
@@ -23,7 +23,7 @@ static func entry(run: RunState, abandoned: bool = false, daily: String = "") ->
 		"seed": run.seed_value,
 		"keeper": String(run.keeper_id),
 		"ascension": run.ascension,
-		"daily": daily,
+		"daily": run.daily,
 		"result": "abandoned" if abandoned else ("won" if run.won else "lost"),
 		"act": run.act,
 		"region": String(run.region()),

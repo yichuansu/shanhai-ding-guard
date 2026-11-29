@@ -43,6 +43,8 @@ var seen_events: Array[StringName] = []
 var stats := {"battles": 0, "kills": 0, "captures": 0, "shells": 0}
 ## 败局的现场：{"node_type": int, "layer": int, "battle": String, "leaks": {id: 伤害}, "boss_leaked": bool}。战绩里分析死因。
 var defeat: Dictionary = {}
+## 每日挑战的日期（UTC，形如 2026-11-29），普通局为空。见 meta/daily.gd。
+var daily := ""
 var _next_uid := 1
 
 
@@ -207,6 +209,7 @@ func to_dict() -> Dictionary:
 		"seen_events": seen_events.map(func(e: StringName) -> String: return String(e)),
 		"stats": stats,
 		"defeat": defeat,
+		"daily": daily,
 	}
 
 
@@ -254,6 +257,7 @@ static func from_dict(d: Dictionary) -> RunState:
 	for key: String in r.stats:
 		r.stats[key] = int(st.get(key, 0))
 	r.defeat = d.get("defeat", {})
+	r.daily = str(d.get("daily", ""))
 	return r
 
 

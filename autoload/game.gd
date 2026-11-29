@@ -44,8 +44,7 @@ func start_new_run(seed_value: int = -1, keeper_id: StringName = &"", ascension_
 	if keeper_id == &"" or not Content.lib.keepers.has(keeper_id):
 		var ids := Content.lib.keeper_ids()
 		keeper_id = ids[0] if not ids.is_empty() else &""
-	if has_active_run():
-		profile.record_run(RunHistory.entry(run, true))
+	_abandon_active_run()
 	var keeper: KeeperDef = Content.lib.keepers.get(keeper_id)
 	var level := clampi(ascension_level, 0, profile.max_ascension(keeper_id))
 	if keeper != null:
@@ -55,6 +54,42 @@ func start_new_run(seed_value: int = -1, keeper_id: StringName = &"", ascension_
 	profile.runs_started += 1
 	last_report = "新的一局开始：%s · 鼎劫第 %d 级。种子 %d" % [keeper.display_name if keeper else "无守鼎人", level, seed_value]
 	save()
+
+
+## 开始今天的每日挑战。今天已经挑战过返回 false。
+func start_daily() -> bool:
+	var date := DailyChallenge.today()
+	if profile.has_played_daily(date):
+		return false
+	var cfg := DailyChallenge.config(Content.lib, date)
+	var keeper: KeeperDef = Content.lib.keepers.get(cfg["keeper"])
+	if keeper == null:
+		return false
+	_abandon_active_run()
+	run = RunState.new_run(int(cfg["seed"]), keeper.starting_beasts, keeper.id, keeper.starting_talismans, int(cfg["ascension"]))
+	run.daily = date
+	profile.daily[date] = {"keeper": String(keeper.id), "ascension": int(cfg["ascension"]), "result": "started", "score": 0}
+	profile.runs_started += 1
+	last_report = "每日挑战 %s 开始：%s · 鼎劫第 %d 级。今天所有人打的是同一局，只有一次机会。" % [date, keeper.display_name, int(cfg["ascension"])]
+	save()
+	return true
+
+
+## 放弃进行中的一局：记入战绩；是每日挑战的话，当天的成绩记为放弃。
+func _abandon_active_run() -> void:
+	if not has_active_run():
+		return
+	profile.record_run(RunHistory.entry(run, true))
+	_record_daily_result("abandoned")
+
+
+func _record_daily_result(result: String) -> void:
+	if run == null or run.daily == "":
+		return
+	var entry: Dictionary = profile.daily.get(run.daily, {})
+	entry["result"] = result
+	entry["score"] = DailyChallenge.score(run)
+	profile.daily[run.daily] = entry
 
 
 func node_type(node_id: int) -> MapNode.Type:
@@ -79,8 +114,10 @@ func enter_node(node_id: int) -> String:
 	return ""
 
 
-## 已解锁进奖励池的异兽：图鉴里捕获过的 + 本局守鼎人的开局异兽。
+## 已解锁进奖励池的异兽：图鉴里捕获过的 + 本局守鼎人的开局异兽。每日挑战固定用全部普通异兽，人人相同。
 func unlocked_beasts() -> Array[StringName]:
+	if run != null and run.daily != "":
+		return Content.lib.common_beast_ids()
 	var out: Array[StringName] = []
 	for key: String in profile.bestiary:
 		out.append(StringName(key))
@@ -163,7 +200,9 @@ func finish_battle(sim: BattleSim) -> void:
 	var lines := RunRules.apply_battle_result(run, Content.lib, pending_node_id, summary, unlocked_beasts())
 	if not newly.is_empty():
 		lines.append("图鉴新增：" + "、".join(newly))
-	if run.won:
+	if run.won and run.daily != "":
+		profile.runs_won += 1
+	elif run.won:
 		profile.runs_won += 1
 		var unlocked_level := profile.record_win(run.keeper_id, run.ascension)
 		if unlocked_level > 0:
@@ -173,7 +212,8 @@ func finish_battle(sim: BattleSim) -> void:
 			lines.append("解锁新守鼎人：%s！" % (Content.lib.keepers[id] as KeeperDef).display_name)
 	if run.finished:
 		profile.record_run(RunHistory.entry(run))
-		lines.append("本局已记入战绩。")
+		_record_daily_result("won" if run.won else "lost")
+		lines.append("本局已记入战绩。" if run.daily == "" else "每日挑战结束：%s。" % DailyChallenge.result_text(profile.daily[run.daily]))
 	pending_node_id = -1
 	last_report = "；".join(lines)
 	save()

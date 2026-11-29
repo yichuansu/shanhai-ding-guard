@@ -18,6 +18,8 @@ var runs_won := 0
 var sim_speed := 1.0
 ## 战绩：最近的若干局，新的在前。每条的格式见 RunHistory.entry()。
 var history: Array = []
+## 每日挑战：日期(String) -> {"keeper", "ascension", "result": "started"/"won"/"lost"/"abandoned", "score"}
+var daily: Dictionary = {}
 
 
 ## 返回是否首次收录。
@@ -84,6 +86,29 @@ func record_run(entry: Dictionary) -> void:
 		history.resize(RunHistory.MAX_ENTRIES)
 
 
+func has_played_daily(date: String) -> bool:
+	return daily.has(date)
+
+
+func best_daily_score() -> int:
+	var best := 0
+	for date: String in daily:
+		best = maxi(best, int((daily[date] as Dictionary).get("score", 0)))
+	return best
+
+
+## 连续挑战的天数（截至 date，含当天；当天没挑战则从前一天算起）。
+func daily_streak(date: String) -> int:
+	var t := Time.get_unix_time_from_datetime_string(date + "T00:00:00")
+	if not daily.has(date):
+		t -= 86400
+	var n := 0
+	while daily.has(Time.get_date_string_from_unix_time(t)):
+		n += 1
+		t -= 86400
+	return n
+
+
 func _entry(key: String) -> Dictionary:
 	if not bestiary.has(key):
 		bestiary[key] = {"captures": 0, "obtained": false}
@@ -101,6 +126,7 @@ func to_dict() -> Dictionary:
 		"runs_won": runs_won,
 		"settings": {"sim_speed": sim_speed},
 		"history": history,
+		"daily": daily,
 	}
 
 
@@ -124,6 +150,10 @@ static func from_dict(d: Dictionary) -> Profile:
 	p.runs_started = int(d.get("runs_started", 0))
 	p.runs_won = int(d.get("runs_won", 0))
 	p.sim_speed = float((d.get("settings", {}) as Dictionary).get("sim_speed", 1.0))
+	var dl: Dictionary = d.get("daily", {})
+	for date: String in dl:
+		if dl[date] is Dictionary:
+			p.daily[date] = dl[date]
 	for e: Variant in d.get("history", []):
 		if e is Dictionary:
 			p.history.append(e)

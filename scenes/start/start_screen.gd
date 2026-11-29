@@ -32,6 +32,7 @@ func _ready() -> void:
 	var stats := _label(22, MUTED, "已开局 %d 次 · 通关 %d 次 · 图鉴收录 %d/%d" % [Game.profile.runs_started, Game.profile.runs_won,
 		Bestiary.progress(Content.lib, Game.profile).x, Bestiary.progress(Content.lib, Game.profile).y])
 	root.add_child(stats)
+	root.add_child(_daily_row())
 	_cards = HBoxContainer.new()
 	_cards.add_theme_constant_override("separation", 20)
 	root.add_child(_cards)
@@ -88,6 +89,41 @@ func _refresh() -> void:
 	var keeper: KeeperDef = Content.lib.keepers.get(_selected)
 	_start.disabled = keeper == null or not KeeperUnlocks.is_unlocked(keeper, Content.lib, Game.profile)
 	_note.text = "开始新的一局会放弃当前进行中的一局。" if Game.has_active_run() else ""
+
+
+## 每日挑战：今天的守鼎人与鼎劫，一天一次。
+func _daily_row() -> Control:
+	var date := DailyChallenge.today()
+	var cfg := DailyChallenge.config(Content.lib, date)
+	var keeper: KeeperDef = Content.lib.keepers.get(cfg["keeper"])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var played := Game.profile.has_played_daily(date)
+	var btn := _button("今日已挑战" if played else "开始每日挑战", _on_daily, 260)
+	btn.disabled = played or keeper == null
+	row.add_child(btn)
+	var trial := "（未解锁，今天可试用）" if keeper != null and not KeeperUnlocks.is_unlocked(keeper, Content.lib, Game.profile) else ""
+	var lines := PackedStringArray(["每日挑战 %s（UTC）：%s%s · 鼎劫第 %d 级 · 所有人同一张路线图、同一组奖励，只有一次机会" % [
+		date, keeper.display_name if keeper else "？", trial, int(cfg["ascension"])]])
+	var info := PackedStringArray()
+	if played:
+		info.append("今日：" + DailyChallenge.result_text(Game.profile.daily[date]))
+	var streak := Game.profile.daily_streak(date)
+	if streak > 0:
+		info.append("连续 %d 天" % streak)
+	if Game.profile.best_daily_score() > 0:
+		info.append("最高得分 %d" % Game.profile.best_daily_score())
+	if not info.is_empty():
+		lines.append(" · ".join(info))
+	var label := _label(22, BRONZE, "\n".join(lines))
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(label)
+	return row
+
+
+func _on_daily() -> void:
+	if Game.start_daily():
+		Game.goto_map()
 
 
 func _keeper_card(id: StringName) -> Button:
