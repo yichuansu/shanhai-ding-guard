@@ -70,6 +70,8 @@ func _refresh() -> void:
 		_build_release_picker()
 		return
 	match _mode:
+		"learn":
+			_build_learn()
 		"reward":
 			_build_reward()
 		"shop":
@@ -80,6 +82,47 @@ func _refresh() -> void:
 			_build_event()
 		"rest":
 			_build_rest()
+
+
+# ---------- 改学 ----------
+
+func _build_learn() -> void:
+	var offer := Learning.current_offer(Game.run, Content.lib)
+	if offer.is_empty():
+		_after_learn("")
+		return
+	var inst: BeastInstance = offer["inst"]
+	var src: BeastDef = offer["source"]
+	var old: BeastDef = offer["old"]
+	var name := RunRules.beast_name(Content.lib, inst.beast_id)
+	_title.text = "%s 屡败%s，要改学它的本事吗？" % [name, src.display_name]
+	_body.add_child(_label(24, MUTED, "每只异兽同时只能带一种习得特性。选择保留的话，这一种的进度清零，以后还可以重新攒。"))
+	var row := _row()
+	var old_eff := Learning.teachable_trait(old)
+	row.add_child(_card("保留原来的\n\n习得自%s\n%s" % [old.display_name if old else "？", old_eff.description if old_eff else ""],
+		_on_learn.bind(false), BeastArt.beast_texture(old.id) if old else null))
+	row.add_child(_card("改学新的\n\n习得自%s\n%s" % [src.display_name, Learning.teachable_trait(src).description],
+		_on_learn.bind(true), BeastArt.beast_texture(src.id)))
+	_body.add_child(row)
+	var left := Game.run.pending_learn.size() - 1
+	if left > 0:
+		_body.add_child(_label(22, MUTED, "之后还有 %d 只异兽等你决定。" % left))
+
+
+func _on_learn(accept: bool) -> void:
+	_after_learn(Learning.resolve_offer(Game.run, Content.lib, accept))
+
+
+func _after_learn(text: String) -> void:
+	if text != "":
+		_message.text = text
+		Game.last_report = text if Game.last_report == "" else Game.last_report + "；" + text
+	Game.save()
+	_mode = Game.node_mode()
+	if _mode == "":
+		Game.goto_map()
+		return
+	_refresh()
 
 
 # ---------- 奖励 ----------

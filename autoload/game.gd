@@ -98,7 +98,7 @@ func node_type(node_id: int) -> MapNode.Type:
 
 ## 进入节点：战斗节点切到战斗场景，其余切到节点界面（集市 / 炼鼎 / 奇遇 / 祭祀）。
 func enter_node(node_id: int) -> String:
-	if run.pending_reward.size() > 0:
+	if run.pending_reward.size() > 0 or not run.pending_learn.is_empty():
 		get_tree().change_scene_to_file(SCENE_NODE)
 		return ""
 	if not run.enter_node(node_id):
@@ -133,6 +133,8 @@ func unlocked_beasts() -> Array[StringName]:
 func node_mode() -> String:
 	if run == null:
 		return ""
+	if not run.finished and not run.pending_learn.is_empty():
+		return "learn"
 	if not run.pending_reward.is_empty():
 		return "reward"
 	match run.current_node_type():
@@ -149,7 +151,7 @@ func node_mode() -> String:
 
 ## 战斗结束后：有奖励先去领，否则回路线图。
 func after_battle() -> void:
-	if run != null and not run.pending_reward.is_empty():
+	if run != null and (not run.pending_reward.is_empty() or not run.pending_learn.is_empty()):
 		get_tree().change_scene_to_file(SCENE_NODE)
 	else:
 		goto_map()

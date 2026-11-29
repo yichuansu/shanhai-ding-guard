@@ -45,6 +45,8 @@ var stats := {"battles": 0, "kills": 0, "captures": 0, "shells": 0}
 var defeat: Dictionary = {}
 ## 每日挑战的日期（UTC，形如 2026-11-29），普通局为空。见 meta/daily.gd。
 var daily := ""
+## 待玩家决定的改学：[{"uid": int, "source": String}]，见 Learning.resolve_offer。先于战利品处理。
+var pending_learn: Array = []
 var _next_uid := 1
 
 
@@ -210,6 +212,7 @@ func to_dict() -> Dictionary:
 		"stats": stats,
 		"defeat": defeat,
 		"daily": daily,
+		"pending_learn": pending_learn,
 	}
 
 
@@ -258,6 +261,9 @@ static func from_dict(d: Dictionary) -> RunState:
 		r.stats[key] = int(st.get(key, 0))
 	r.defeat = d.get("defeat", {})
 	r.daily = str(d.get("daily", ""))
+	for o: Variant in d.get("pending_learn", []):
+		if o is Dictionary:
+			r.pending_learn.append({"uid": int(o.get("uid", -1)), "source": str(o.get("source", ""))})
 	return r
 
 

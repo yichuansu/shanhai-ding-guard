@@ -93,6 +93,8 @@ func _play(lib: ContentLibrary, keeper_id: StringName, seed_value: int, roster_o
 					if not unlocked.has(id):
 						unlocked.append(id)
 				RunRules.apply_battle_result(run, lib, node_id, summary, unlocked)
+				while not run.pending_learn.is_empty():
+					Learning.resolve_offer(run, lib, false)
 				if not run.pending_reward.is_empty():
 					RunRules.pick_reward(run, lib, 0, run.roster[0].uid if run.is_roster_full() else -1)
 				if run.finished and not run.won:

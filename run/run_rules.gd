@@ -52,6 +52,7 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 			leaks[String(id)] = int(raw_leaks[id])
 		run.defeat = {"node_type": int(node.type), "layer": node.layer, "battle": String(summary.get("battle", "")),
 			"leaks": leaks, "boss_leaked": bool(summary.get("boss_leaked", false))}
+		run.pending_learn.clear()
 		run.finished = true
 		lines.append("鼎破，本局结束。")
 		return lines

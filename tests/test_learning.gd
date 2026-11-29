@@ -35,9 +35,10 @@ func test_elite_needs_fewer_kills_and_one_slot_only() -> void:
 	var jw := run.roster[0]
 	Learning.apply_kills(run, lib, {jw.uid: {&"zhuyan": 1}})
 	check_eq(jw.learned, &"zhuyan", "精英一次就学会")
-	Learning.apply_kills(run, lib, {jw.uid: {&"dangkang": 20}})
-	check_eq(jw.learned, &"zhuyan", "只能习得一种")
-	check(jw.kills.is_empty(), "学会后不再累计")
+	var lines := Learning.apply_kills(run, lib, {jw.uid: {&"dangkang": 20}})
+	check_eq(jw.learned, &"zhuyan", "已习得时不会自动替换")
+	check_eq(run.pending_learn.size(), 1, "生成一个待选项")
+	check("".join(lines).contains("等你决定"), "结算提示待选")
 
 
 func test_rules_exclude_untrainable_sources() -> void:
@@ -74,7 +75,7 @@ func test_save_round_trip_and_merge() -> void:
 	var msg := RunRules.merge(back, lib, back.roster[0].uid, back.roster[2].uid)
 	check(msg != "", "能合成")
 	check_eq(back.roster[0].learned, &"zhuyan", "合成保留习得")
-	check(back.roster[0].kills.is_empty(), "习得后无进度")
+	check_eq(int(back.roster[0].kills.get(&"dangkang", 0)), 4, "合成保留改学进度")
 	var old := BeastInstance.from_dict({"uid": 9, "beast_id": "bifang", "tier": 2})
 	check_eq(old.learned, &"", "旧存档没有这两个字段也能读")
 
@@ -118,3 +119,55 @@ func test_real_teachers_exist() -> void:
 		if Learning.teachable_trait(lib.beasts[id]) != null:
 			teachable += 1
 	check(teachable >= 12, "两州至少 12 种异兽可以教（实际 %d）" % teachable)
+
+
+func _learned_run() -> RunState:
+	var run := _run()
+	run.roster[0].learned = &"zhuyan"
+	Learning.apply_kills(run, lib, {run.roster[0].uid: {&"dangkang": 2}})
+	return run
+
+
+func test_offer_accept_replaces_trait() -> void:
+	var run := _learned_run()
+	var jw := run.roster[0]
+	var offer := Learning.current_offer(run, lib)
+	check_eq((offer["source"] as BeastDef).id, &"dangkang", "待选的是当康")
+	check_eq((offer["old"] as BeastDef).id, &"zhuyan", "原来的是朱厌")
+	var msg := Learning.resolve_offer(run, lib, true)
+	check_eq(jw.learned, &"dangkang", "改学")
+	check(jw.kills.is_empty(), "进度清空")
+	check(run.pending_learn.is_empty(), "待选处理完")
+	check(msg.contains("改学"), msg)
+
+
+func test_offer_decline_keeps_trait_and_resets_that_progress() -> void:
+	var run := _learned_run()
+	var jw := run.roster[0]
+	jw.kills[&"wenyao"] = 1
+	var msg := Learning.resolve_offer(run, lib, false)
+	check_eq(jw.learned, &"zhuyan", "保留")
+	check(not jw.kills.has(&"dangkang"), "这一种进度清零")
+	check_eq(int(jw.kills[&"wenyao"]), 1, "别的进度不动")
+	check(msg.contains("保留"), msg)
+	check_eq(Learning.resolve_offer(run, lib, true), "", "没有待选时什么都不做")
+
+
+func test_offer_rules_save_and_cleanup() -> void:
+	var run := _learned_run()
+	var jw := run.roster[0]
+	Learning.apply_kills(run, lib, {jw.uid: {&"wenyao": 5}})
+	check_eq(run.pending_learn.size(), 1, "每只同时最多一个待选")
+	Learning.apply_kills(run, lib, {jw.uid: {&"zhuyan": 5}})
+	check(not jw.kills.has(&"zhuyan"), "不累计已经习得的那种")
+	var back := RunState.from_dict(JSON.parse_string(JSON.stringify(run.to_dict())))
+	check_eq(back.pending_learn.size(), 1, "待选存档")
+	check_eq((Learning.current_offer(back, lib)["source"] as BeastDef).id, &"dangkang")
+	back.remove_beast(back.roster[0].uid)
+	check(Learning.current_offer(back, lib).is_empty(), "异兽不在阵容了就跳过")
+	check(back.pending_learn.is_empty(), "并清掉")
+	var lost := _learned_run()
+	var node := lost.map.layers[0][0]
+	lost.enter_node(node)
+	RunRules.apply_battle_result(lost, lib, node, {"won": false, "ding_hp": 0, "shells": 0, "talismans_spent": 0, "captured": [] as Array[StringName]}, [] as Array[StringName])
+	check(lost.pending_learn.is_empty(), "鼎破后不再弹待选")
