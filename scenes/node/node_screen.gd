@@ -22,10 +22,7 @@ var _event_result := ""
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = PAPER
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.offset_left = 80
@@ -100,7 +97,7 @@ func _build_reward() -> void:
 	for i in options.size():
 		var id := StringName(options[i])
 		var text := _relic_card(id) if is_relic else _beast_card(id)
-		row.add_child(_card(text, _on_pick_reward.bind(i)))
+		row.add_child(_card(text, _on_pick_reward.bind(i), null if is_relic else BeastArt.beast_texture(id)))
 	_footer.add_child(_button("跳过（+%d 贝币）" % int(reward["skip_shells"]), _on_skip_reward, 320))
 
 
@@ -138,7 +135,7 @@ func _build_shop() -> void:
 			"repair":
 				text = "修鼎\n\n铜鼎耐久 +%d" % int(o["amount"])
 		text += "\n\n%s" % ("已售出" if sold else "%d 贝币" % int(o["price"]))
-		var card := _card(text, _on_buy.bind(i))
+		var card := _card(text, _on_buy.bind(i), BeastArt.beast_texture(StringName(o["id"])) if o["kind"] == "beast" else null)
 		card.disabled = sold or Game.run.shells < int(o["price"]) or (o["kind"] == "repair" and Game.run.ding_hp >= Game.run.ding_max)
 		(beasts if o["kind"] == "beast" else goods).add_child(card)
 	_body.add_child(_label(24, MUTED, "放生（免费）：点下面的异兽把它放归山林，腾出阵容位置"))
@@ -343,10 +340,13 @@ func _row() -> HFlowContainer:
 	return row
 
 
-func _card(text: String, callback: Callable) -> Button:
+func _card(text: String, callback: Callable, icon: Texture2D = null) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(400, 230)
+	b.custom_minimum_size = Vector2(400 if icon == null else 520, 230)
+	if icon != null:
+		b.icon = icon
+		b.add_theme_constant_override("icon_max_width", 150)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP

@@ -238,8 +238,13 @@ func _draw() -> void:
 		return
 	var a := clock.alpha() if clock != null else 1.0
 	var now := float(sim.tick) + a
+	var bg := BeastArt.background_texture(sim.battle.region)
 	draw_rect(Rect2(Vector2(-600, -400), Vector2(3120, 1880)), PAPER)
-	draw_polyline(sim.path.points, PATH_COLOR, 56.0, true)
+	if bg != null:
+		# 背景自带路面和鼎位石台
+		draw_texture_rect(bg, Rect2(Vector2(-300, -180), Vector2(2520, 1440)), false)
+	else:
+		draw_polyline(sim.path.points, PATH_COLOR, 56.0, true)
 	_draw_ding()
 	_draw_slots()
 	_draw_guard_links()
@@ -282,10 +287,12 @@ func _draw_ding() -> void:
 
 
 func _draw_slots() -> void:
+	var has_bg := BeastArt.background_texture(sim.battle.region) != null
 	for i in sim.battle.slots.size():
 		var pos := sim.battle.slots[i]
 		var free := not sim.towers.has(i)
-		draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
+		if not has_bg:
+			draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
 		if selected_uid >= 0 and free:
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)
 			draw_arc(pos, 50.0, 0.0, TAU, 40, Color(CAPTURE_COLOR, 0.4 + 0.6 * pulse), 3.0)

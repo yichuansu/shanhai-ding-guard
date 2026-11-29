@@ -22,10 +22,7 @@ var _detail: VBoxContainer
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = PAPER
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.offset_left = 60
@@ -136,6 +133,17 @@ func _card(id: StringName) -> Button:
 			b.text = "%s\n\n%s\n%s" % [def.display_name.left(1), def.display_name, tag]
 		Bestiary.State.DEFEATED:
 			b.text = "%s\n\n%s\n击败 ×%d" % [def.display_name.left(1), def.display_name, Game.profile.defeat_count(id)]
+	var art := BeastArt.beast_texture(id)
+	if art != null and state != Bestiary.State.UNKNOWN:
+		b.icon = art
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.add_theme_constant_override("icon_max_width", 120)
+		b.text = b.text.substr(b.text.find("\n\n") + 2)
+		if state == Bestiary.State.SEEN:
+			# 遇见未收服：只给剪影
+			for c in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+				b.add_theme_color_override(c, Color(0.1, 0.12, 0.11, 0.85))
 	var text_col := INK if col.get_luminance() > 0.55 else Color("f5f1e8")
 	for s in ["normal", "hover", "pressed", "focus"]:
 		var box := StyleBoxFlat.new()
@@ -169,6 +177,16 @@ func _show_detail(id: StringName) -> void:
 		_detail.add_child(_wrap(26, MUTED, "尚未遇见。" + section_hint + "。"))
 		_add_recipe_hint(id)
 		return
+	var art := BeastArt.beast_texture(id)
+	if art != null:
+		var pic := TextureRect.new()
+		pic.texture = art
+		pic.custom_minimum_size = Vector2(0, 260)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if not known:
+			pic.modulate = Color(0.1, 0.12, 0.11, 0.85)
+		_detail.add_child(pic)
 	_detail.add_child(_label(52, INK, def.display_name))
 	if known:
 		_detail.add_child(_label(22, MUTED, def.name_en))

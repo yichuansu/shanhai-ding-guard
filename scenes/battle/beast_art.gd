@@ -25,6 +25,15 @@ static func prop_texture(prop: String) -> Texture2D:
 	return _load("res://art/props/%s.png" % prop)
 
 
+## 战场背景：res://art/backgrounds/<州>.jpg，2520×1440，中间 1920×1080 是设计画面。
+static func background_texture(region: StringName) -> Texture2D:
+	return _load("res://art/backgrounds/%s.jpg" % region)
+
+
+static func paper_texture() -> Texture2D:
+	return _load("res://art/backgrounds/paper.jpg")
+
+
 static func display_height(def: BeastDef) -> float:
 	return HEIGHT_BY_RARITY.get(def.rarity, 110.0)
 

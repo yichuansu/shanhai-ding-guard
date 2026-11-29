@@ -268,6 +268,11 @@ func _rebuild_roster() -> void:
 		b.toggle_mode = true
 		b.button_pressed = inst.uid == selected_uid
 		b.custom_minimum_size = Vector2(176, 84)
+		var art := BeastArt.beast_texture(inst.beast_id)
+		if art != null:
+			b.icon = art
+			b.add_theme_constant_override("icon_max_width", 56)
+			b.custom_minimum_size = Vector2(224, 84)
 		var tag := "·镇守" if def.guard_hp > 0 else ""
 		b.text = "%s·%s%s%s\n灵气 %d" % [def.display_name, Elements.DISPLAY[def.element], tag, "" if inst.tier == 1 else " ★%d" % inst.tier, def.deploy_cost]
 		var lines: PackedStringArray = ["伤害 %d · 每 %.1f 秒 · 射程 %d" % [def.damage, def.attack_interval_ticks / BattleSim.TICKS_PER_SECOND, int(def.attack_range)]]

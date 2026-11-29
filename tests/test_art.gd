@@ -48,3 +48,14 @@ func test_every_beast_has_valid_art() -> void:
 		check(tex != null, "%s 有美术" % id)
 		if tex != null:
 			check(tex.get_width() == 512 and tex.get_height() == 512, "%s 是 512×512" % id)
+
+
+func test_backgrounds_and_ui_textures() -> void:
+	for region in Regions.ORDER:
+		var bg := BeastArt.background_texture(region)
+		check(bg != null and bg.get_width() == 2520 and bg.get_height() == 1440, "%s 有 2520×1440 的战场背景" % region)
+	check(BeastArt.paper_texture() != null, "有宣纸底图")
+	check(BeastArt.prop_texture("ding") != null, "有铜鼎图")
+	var theme: Theme = load("res://assets/ui_theme.tres")
+	check(theme.get_stylebox("normal", "Button") is StyleBoxTexture, "按钮是青铜贴图")
+	check(theme.get_stylebox("panel", "PanelContainer") is StyleBoxTexture, "面板是宣纸贴图")

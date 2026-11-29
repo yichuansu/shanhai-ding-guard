@@ -370,3 +370,32 @@ BEASTS = {
     "dingsha_tu": lambda: dingsha("tu"), "dingsha_shui": lambda: dingsha("shui"), "dingsha_huo": lambda: dingsha("huo"),
     "dingsha_mu": lambda: dingsha("mu"), "dingsha_jin": lambda: dingsha("jin"),
 }
+
+
+def ding():
+    """铜鼎：三足双耳，鼎腹一圈饕餮纹（以夔龙、云雷纹简化），青铜色加铜绿。"""
+    from kit import f
+    bronze, bronze_dark, bronze_light, patina = "#9c6a27", "#6d5a3a", "#c9a25a", "#2f7d6d"
+    out = ""
+    for lx, tilt in ((170, -8), (256, 0), (342, 8)):
+        out += shape(f"M{lx - 18},{360} L{lx + 18},{360} L{lx + 12 + tilt},{470} C{lx + 10 + tilt},{482} {lx - 10 + tilt},{482} {lx - 12 + tilt},{470} Z", bronze_dark)
+        out += shape(f"M{lx - 22 + tilt},{462} L{lx + 22 + tilt},{462} L{lx + 18 + tilt},{484} L{lx - 18 + tilt},{484} Z", bronze, 4)
+    for ex in (150, 362):
+        out += shape(f"M{ex - 22},{196} L{ex - 22},{130} L{ex + 22},{130} L{ex + 22},{196} L{ex + 10},{196} L{ex + 10},{144} L{ex - 10},{144} L{ex - 10},{196} Z", bronze)
+    out += shape("M110,200 L402,200 L392,226 L120,226 Z", bronze_light)
+    out += shape("M120,224 C112,300 150,372 256,378 C362,372 400,300 392,224 Z", bronze)
+    out += shape("M128,250 L384,250 L376,300 L136,300 Z", bronze_dark, 4)
+    # 饕餮纹：正中一对大眼加卷云
+    out += ellipse(226, 274, 14, 10, bronze_light, sw=3.5) + ellipse(286, 274, 14, 10, bronze_light, sw=3.5)
+    out += f'<circle cx="226" cy="274" r="4" fill="{INK}"/><circle cx="286" cy="274" r="4" fill="{INK}"/>'
+    out += line("M256,256 L256,296 M244,260 L256,268 L268,260", bronze_light, 3.5)
+    for sx in (160, 196, 316, 352):
+        out += spiral(sx, 274, 9, bronze_light)
+    # 云雷纹：鼎沿下一圈回纹
+    for x in range(132, 380, 24):
+        out += line(f"M{x},{214} l0,-6 l14,0 l0,8 l-8,0", bronze_dark, 2.5)
+    # 铜绿斑
+    for (px, py, r) in ((168, 330, 12), (330, 340, 9), (250, 352, 7), (360, 236, 6)):
+        out += f'<ellipse cx="{px}" cy="{py}" rx="{r * 1.4:.0f}" ry="{r}" fill="{patina}" opacity="0.8"/>'
+    out += line("M150,320 C200,350 300,352 360,322", bronze_light, 3)
+    return out
