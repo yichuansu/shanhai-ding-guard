@@ -39,6 +39,10 @@ var node_resolved := false
 var shop_bought: Dictionary = {}
 ## 本局见过的奇遇，尽量不重复。
 var seen_events: Array[StringName] = []
+## 本局累计：打赢的战斗、我方异兽的致命一击、捕获、获得的贝币。战绩用。
+var stats := {"battles": 0, "kills": 0, "captures": 0, "shells": 0}
+## 败局的现场：{"node_type": int, "layer": int, "battle": String, "leaks": {id: 伤害}, "boss_leaked": bool}。战绩里分析死因。
+var defeat: Dictionary = {}
 var _next_uid := 1
 
 
@@ -201,6 +205,8 @@ func to_dict() -> Dictionary:
 		"node_resolved": node_resolved,
 		"shop_bought": shop_bought,
 		"seen_events": seen_events.map(func(e: StringName) -> String: return String(e)),
+		"stats": stats,
+		"defeat": defeat,
 	}
 
 
@@ -244,6 +250,10 @@ static func from_dict(d: Dictionary) -> RunState:
 		r.shop_bought[key] = bought
 	for e: Variant in d.get("seen_events", []):
 		r.seen_events.append(StringName(str(e)))
+	var st: Dictionary = d.get("stats", {})
+	for key: String in r.stats:
+		r.stats[key] = int(st.get(key, 0))
+	r.defeat = d.get("defeat", {})
 	return r
 
 

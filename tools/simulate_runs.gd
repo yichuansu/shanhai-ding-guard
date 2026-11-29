@@ -152,4 +152,5 @@ func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
 				if ev["type"] == "leaked" and bool(ev["boss"]):
 					_boss_leaks[region] = int(_boss_leaks.get(region, 0)) + 1
 	return {"won": sim.outcome == BattleSim.Outcome.WON, "ding_hp": sim.ding_hp, "shells": sim.shells_earned,
-		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "kills": sim.kill_log}
+		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "kills": sim.kill_log,
+		"leaks": sim.leak_log, "boss_leaked": sim.boss_leaked(), "battle": String(battle.id)}

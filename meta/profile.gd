@@ -16,6 +16,8 @@ var ascension: Dictionary = {}
 var runs_started := 0
 var runs_won := 0
 var sim_speed := 1.0
+## 战绩：最近的若干局，新的在前。每条的格式见 RunHistory.entry()。
+var history: Array = []
 
 
 ## 返回是否首次收录。
@@ -76,6 +78,12 @@ func record_win(keeper_id: StringName, level: int) -> int:
 	return -1
 
 
+func record_run(entry: Dictionary) -> void:
+	history.push_front(entry)
+	if history.size() > RunHistory.MAX_ENTRIES:
+		history.resize(RunHistory.MAX_ENTRIES)
+
+
 func _entry(key: String) -> Dictionary:
 	if not bestiary.has(key):
 		bestiary[key] = {"captures": 0, "obtained": false}
@@ -92,6 +100,7 @@ func to_dict() -> Dictionary:
 		"runs_started": runs_started,
 		"runs_won": runs_won,
 		"settings": {"sim_speed": sim_speed},
+		"history": history,
 	}
 
 
@@ -115,4 +124,7 @@ static func from_dict(d: Dictionary) -> Profile:
 	p.runs_started = int(d.get("runs_started", 0))
 	p.runs_won = int(d.get("runs_won", 0))
 	p.sim_speed = float((d.get("settings", {}) as Dictionary).get("sim_speed", 1.0))
+	for e: Variant in d.get("history", []):
+		if e is Dictionary:
+			p.history.append(e)
 	return p

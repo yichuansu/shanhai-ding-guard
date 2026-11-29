@@ -10,6 +10,7 @@ const SCENE_BATTLE := "res://scenes/battle/battle_screen.tscn"
 const SCENE_NODE := "res://scenes/node/node_screen.tscn"
 const SCENE_BESTIARY := "res://scenes/bestiary/bestiary_screen.tscn"
 const SCENE_START := "res://scenes/start/start_screen.tscn"
+const SCENE_HISTORY := "res://scenes/history/history_screen.tscn"
 const SCENE_ART_PREVIEW := "res://scenes/art_preview/art_preview.tscn"
 
 var profile: Profile
@@ -43,6 +44,8 @@ func start_new_run(seed_value: int = -1, keeper_id: StringName = &"", ascension_
 	if keeper_id == &"" or not Content.lib.keepers.has(keeper_id):
 		var ids := Content.lib.keeper_ids()
 		keeper_id = ids[0] if not ids.is_empty() else &""
+	if has_active_run():
+		profile.record_run(RunHistory.entry(run, true))
 	var keeper: KeeperDef = Content.lib.keepers.get(keeper_id)
 	var level := clampi(ascension_level, 0, profile.max_ascension(keeper_id))
 	if keeper != null:
@@ -153,6 +156,9 @@ func finish_battle(sim: BattleSim) -> void:
 		"talismans_spent": sim.run_talismans_spent(),
 		"captured": sim.captured_beasts,
 		"kills": sim.kill_log,
+		"leaks": sim.leak_log,
+		"boss_leaked": sim.boss_leaked(),
+		"battle": String(sim.battle.id),
 	}
 	var lines := RunRules.apply_battle_result(run, Content.lib, pending_node_id, summary, unlocked_beasts())
 	if not newly.is_empty():
@@ -165,6 +171,9 @@ func finish_battle(sim: BattleSim) -> void:
 	for id in KeeperUnlocks.unlocked_ids(Content.lib, profile):
 		if not keepers_before.has(id):
 			lines.append("解锁新守鼎人：%s！" % (Content.lib.keepers[id] as KeeperDef).display_name)
+	if run.finished:
+		profile.record_run(RunHistory.entry(run))
+		lines.append("本局已记入战绩。")
 	pending_node_id = -1
 	last_report = "；".join(lines)
 	save()
@@ -191,6 +200,10 @@ func goto_start() -> void:
 
 func goto_art_preview() -> void:
 	get_tree().change_scene_to_file(SCENE_ART_PREVIEW)
+
+
+func goto_history() -> void:
+	get_tree().change_scene_to_file(SCENE_HISTORY)
 
 
 func goto_bestiary() -> void:

@@ -85,6 +85,8 @@ var projectiles: Array[Projectile] = []
 var captured_beasts: Array[StringName] = []
 ## 本场致命一击：阵容 uid -> {敌方异兽 id: 次数}。战后交给 Learning.apply_kills。
 var kill_log: Dictionary = {}
+## 本场漏到鼎前的敌人：敌方异兽 id -> 造成的鼎耐久损失。战绩里分析死因用。
+var leak_log: Dictionary = {}
 ## 本场出现过的敌方异兽 id（含召唤物），图鉴记"已遇见"用。
 var encountered: Dictionary = {}
 ## element(StringName) -> 已生效的档位 count（HUD 显示用）
@@ -285,6 +287,10 @@ func early_call_bonus() -> int:
 ## 即将到来的那一波：beast_id -> 数量。全部出完返回空。
 func next_wave_preview() -> Dictionary:
 	return {} if _waves.finished_spawning else _waves.preview(_waves.wave_index)
+
+
+func boss_leaked() -> bool:
+	return _boss_leaked
 
 
 func wave_count() -> int:
@@ -528,6 +534,7 @@ func _move_enemies() -> void:
 			e.alive = false
 			e.leaked = true
 			ding_hp -= e.def.leak_damage
+			leak_log[e.def.id] = int(leak_log.get(e.def.id, 0)) + e.def.leak_damage
 			if e.def.rarity == BeastDef.Rarity.BOSS:
 				ding_hp = mini(ding_hp, 0)
 				_boss_leaked = true

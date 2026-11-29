@@ -23,7 +23,8 @@ const ROSTER_FULL := "阵容已满，先选一只放生。"
 # ---------- 战后 ----------
 
 ## summary：{"won": bool, "ding_hp": int, "shells": int, "talismans_spent": int, "captured": Array[StringName],
-##           "kills": {uid: {敌方 id: 次数}}（可省略，见 Learning）}
+##           "kills": {uid: {敌方 id: 次数}}（可省略，见 Learning）,
+##           "leaks": {敌方 id: 鼎耐久损失}, "boss_leaked": bool, "battle": 战场 id（可省略，战绩分析死因用）}
 ## 返回结算文字。胜利且不是首领战时生成 pending_reward。
 static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int, summary: Dictionary, unlocked: Array[StringName]) -> PackedStringArray:
 	var lines := PackedStringArray()
@@ -35,6 +36,7 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 	run.shells += shells
 	run.talismans = maxi(run.talismans - int(summary.get("talismans_spent", 0)), 0)
 	lines.append("获得贝币 %d" % shells)
+	_record_stats(run, summary, shells)
 	lines.append_array(Learning.apply_kills(run, lib, summary.get("kills", {})))
 	for id: StringName in summary.get("captured", []):
 		var name := beast_name(lib, id)
@@ -43,6 +45,13 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 		else:
 			lines.append("收服 %s" % name)
 	if not bool(summary.get("won", false)):
+		var node := run.map.nodes[node_id]
+		var leaks := {}
+		var raw_leaks: Dictionary = summary.get("leaks", {})
+		for id: Variant in raw_leaks:
+			leaks[String(id)] = int(raw_leaks[id])
+		run.defeat = {"node_type": int(node.type), "layer": node.layer, "battle": String(summary.get("battle", "")),
+			"leaks": leaks, "boss_leaked": bool(summary.get("boss_leaked", false))}
 		run.finished = true
 		lines.append("鼎破，本局结束。")
 		return lines
@@ -64,6 +73,19 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 	var heal := run.advance_act()
 	lines.append("%s之鼎已修复！铜鼎回复 %d 点耐久，前往%s。" % [region_name, heal, Regions.display(run.region())])
 	return lines
+
+
+static func _record_stats(run: RunState, summary: Dictionary, shells: int) -> void:
+	if bool(summary.get("won", false)):
+		run.stats["battles"] = int(run.stats["battles"]) + 1
+	var kills := 0
+	var log: Dictionary = summary.get("kills", {})
+	for uid: Variant in log:
+		for id: Variant in log[uid]:
+			kills += int(log[uid][id])
+	run.stats["kills"] = int(run.stats["kills"]) + kills
+	run.stats["captures"] = int(run.stats["captures"]) + (summary.get("captured", []) as Array).size()
+	run.stats["shells"] = int(run.stats["shells"]) + shells
 
 
 static func roll_reward(run: RunState, lib: ContentLibrary, node_id: int, unlocked: Array[StringName]) -> Dictionary:

@@ -51,6 +51,11 @@ func _ready() -> void:
 	bestiary.custom_minimum_size = Vector2(280, 64)
 	bestiary.pressed.connect(Game.goto_bestiary)
 	bottom.add_child(bestiary)
+	var history := Button.new()
+	history.text = "战绩"
+	history.custom_minimum_size = Vector2(200, 64)
+	history.pressed.connect(Game.goto_history)
+	bottom.add_child(history)
 	var start := Button.new()
 	start.text = "守鼎人与新的一局"
 	start.custom_minimum_size = Vector2(280, 64)
