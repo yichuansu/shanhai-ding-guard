@@ -47,9 +47,22 @@
 
 **效率预估**：流程熟悉后，一只异兽从生成到进游戏约半天到一天。抢先体验版约需 30 只。
 
-## 3. 现状
+## 3. 现状：剪纸风格过渡美术
 
-目前 `art/` 下还没有任何正式美术，游戏里全部显示灰盒色块。按上面的流程处理好一只，它在游戏里就会自动换成图，其余异兽仍是色块，可以一只一只地替换。
+目前 30 只异兽都有一套**代码绘制的剪纸风格过渡美术**（`tools/art/vector/`）：墨线粗轮廓、平涂、剪纸刻纹（人字纹、鱼鳞纹、云纹），造型照原文。它们风格统一、轮廓清楚，但达不到刻本插图的线条韵味，等 AI 美术到位后一只一只替换：把新图处理到 `art/beasts/<id>/body.png` 覆盖即可。
+
+重新生成过渡美术：
+
+```bash
+pip install cairosvg pillow
+python3 tools/art/vector/bifang.py           # 毕方单独一个脚本
+python3 tools/art/vector/render_all.py       # 其余 29 只，另出总览图 art_src/beasts/contact_sheet.png
+python3 tools/art/prepare_beast.py --all --outline 3
+```
+
+`tools/art/vector/kit.py` 是部件库（四足兽躯干与腿、各种头、羽翼、尾巴、火焰、纹样），`beasts.py` 是每只异兽的组合配方；改风格改部件库，改某只改它的配方。点缀五行写在 `beasts.py` 的 `ACCENTS`，渲染时会写成 `accent.txt` 供处理脚本读取。
+
+用 AI 美术替换某只时，记得删掉它目录下的 `accent.txt`，或按新图的配色改写。
 
 **不要使用 Unity 版留下的 Q 版卡通美术**，它和"古籍刻本"方向不符。
 

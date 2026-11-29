@@ -40,3 +40,11 @@ func test_beast_sprite_lifecycle() -> void:
 	s.reset()
 	check(s.visible and s.modulate.a == 1.0, "回收再用时复原")
 	s.free()
+
+
+func test_every_beast_has_valid_art() -> void:
+	for id: StringName in lib.beasts:
+		var tex := BeastArt.beast_texture(id)
+		check(tex != null, "%s 有美术" % id)
+		if tex != null:
+			check(tex.get_width() == 512 and tex.get_height() == 512, "%s 是 512×512" % id)

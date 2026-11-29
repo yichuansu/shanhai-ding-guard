@@ -8,7 +8,8 @@
 步骤：
   1. 去背景：图片自带透明就保留；否则从四角取背景色，相近颜色连片抠掉（--tolerance 调灵敏度）
   2. 裁掉空白，等比缩放进 512×512 画布，脚底贴画布底部（游戏里以底边中点为落脚点）
-  3. 压色板：每个像素换成该异兽可用色板里最近的颜色（墨色 + 自己五行三档 + 可选 --accent 点缀五行）
+  3. 压色板：每个像素换成该异兽可用色板里最近的颜色（墨色 + 自己五行三档 + 可选 --accent 点缀五行；
+     --all 时读 art_src/beasts/<id>/accent.txt）
   4. 加墨线外轮廓（--outline 像素，0 关闭），保证缩小后轮廓仍清楚
   5. 输出 art/beasts/<id>/body.png，以及 art_src/beasts/<id>/preview.png（原图 / 处理后 / 战斗尺寸对照）
 """
@@ -155,7 +156,9 @@ def main():
             raise SystemExit("art_src/beasts/ 下没有 raw.png")
         for raw in raws:
             bid = raw.parent.name
-            process(raw, bid, args.element or element_of(bid), args.accent, args.tolerance, args.outline)
+            accent_file = raw.parent / "accent.txt"
+            accent = args.accent or (accent_file.read_text(encoding="utf-8").strip() if accent_file.exists() else None)
+            process(raw, bid, args.element or element_of(bid), accent, args.tolerance, args.outline)
         return
     if not args.raw or not args.beast_id:
         ap.error("需要 raw 图片路径和 beast_id，或者用 --all")
