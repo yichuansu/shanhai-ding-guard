@@ -10,7 +10,7 @@ const DEFAULT_ROSTER_CAP := 6
 ## 自动玩家整局通关率约 37%，冀州首领倒下约 18%（守鼎人之间强弱仍不均，待调）。
 const DIFFICULTY_PER_LAYER := 0.12
 ## 每进入下一州，敌人血量在第一层的基础上再加这么多（新州的异兽本身也更强）。
-const DIFFICULTY_PER_ACT := 0.2
+const DIFFICULTY_PER_ACT := 0.12
 ## 进入下一州时，回复已损失铜鼎耐久的这一比例。
 const ACT_HEAL_RATIO := 0.5
 

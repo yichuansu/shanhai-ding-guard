@@ -78,7 +78,7 @@ func test_battles_are_picked_by_region() -> void:
 
 func test_qingzhou_path_slots_are_clear_of_path() -> void:
 	var battle: BattleDef = lib.battles[&"qingzhou_b01"]
-	var path := PathCurve.new(battle.path_points)
+	var path := PathCurve.new(PathCurve.smooth(battle.path_points))
 	for slot in battle.slots:
 		var gap := path.closest(slot).y
 		check(gap >= 70.0, "鼎位 %s 不压在路上（距路 %.0f）" % [slot, gap])
@@ -180,3 +180,17 @@ func test_wave_heal_cannot_revive_broken_ding() -> void:
 	while sim.is_running():
 		sim.step()
 	check_eq(sim.outcome, BattleSim.Outcome.LOST, "鼎破的那一拍清波，回复不能把鼎救回来")
+
+
+func test_smoothed_path_keeps_ends_and_slots_clear() -> void:
+	for id in [&"jizhou_b01", &"qingzhou_b01"]:
+		var battle: BattleDef = lib.battles[id]
+		var raw := battle.path_points
+		var pts := PathCurve.smooth(raw)
+		check_eq(pts[0], raw[0], "%s 起点不动" % id)
+		check_eq(pts[pts.size() - 1], raw[raw.size() - 1], "%s 终点不动" % id)
+		var path := PathCurve.new(pts)
+		var poly := PathCurve.new(raw)
+		check(absf(path.length - poly.length) < poly.length * 0.1, "%s 圆角后长度变化不到一成" % id)
+		for slot in battle.slots:
+			check(path.closest(slot).y >= 60.0, "%s 鼎位 %s 不压在圆角路上" % [id, slot])

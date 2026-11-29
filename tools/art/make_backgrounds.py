@@ -34,6 +34,27 @@ REGION_STYLE = {
 }
 
 
+SMOOTH_PASSES = 4  # 与 sim/path_curve.gd 的 SMOOTH_PASSES 一致
+
+
+def smooth(pts, passes=SMOOTH_PASSES):
+    """Chaikin 切角，与 PathCurve.smooth() 同一算法：背景上的路就是敌人走的路。"""
+    cur = list(pts)
+    for _ in range(passes):
+        if len(cur) < 3:
+            return cur
+        nxt = [cur[0]]
+        for i in range(len(cur) - 1):
+            (ax, ay), (bx, by) = cur[i], cur[i + 1]
+            if i > 0:
+                nxt.append((ax + (bx - ax) * 0.25, ay + (by - ay) * 0.25))
+            if i < len(cur) - 2:
+                nxt.append((ax + (bx - ax) * 0.75, ay + (by - ay) * 0.75))
+        nxt.append(cur[-1])
+        cur = nxt
+    return cur
+
+
 def read_battle(path):
     text = path.read_text(encoding="utf-8")
 
@@ -43,7 +64,7 @@ def read_battle(path):
         return [(nums[i] + OX, nums[i + 1] + OY) for i in range(0, len(nums), 2)]
 
     region = re.search(r'^region = &"(\w+)"', text, re.M)
-    return (region.group(1) if region else "jizhou"), vecs("path_points"), vecs("slots")
+    return (region.group(1) if region else "jizhou"), smooth(vecs("path_points")), vecs("slots")
 
 
 def paper(width, height, seed):

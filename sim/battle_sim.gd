@@ -116,7 +116,7 @@ static func create(def: BattleDef, beasts: Dictionary, chart: ElementChart, setu
 	if sim.error != "":
 		return sim
 	sim.battle = def
-	sim.path = PathCurve.new(def.path_points)
+	sim.path = PathCurve.new(PathCurve.smooth(def.path_points))
 	sim.keeper = setup.keeper
 	sim._beasts = beasts
 	sim._chart = chart
