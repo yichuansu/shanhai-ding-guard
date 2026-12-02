@@ -40,6 +40,7 @@ var _skill_aiming := false
 var _finished := false
 var _shake := 0.0
 var _roster_dirty := true
+var _hud: Control
 var _detail_panel: PanelContainer
 var _detail_label: Label
 var _tower_info: Label
@@ -191,8 +192,10 @@ func _build_hud(def: BattleDef) -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	# CanvasLayer 会切断主题继承，所以在下面包一层全屏 Control 显式挂上界面主题。
+	# 宽屏时 HUD 和战场一样居中在 1920 宽的设计画幅里
 	var layer := Control.new()
-	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	UiFrame.center(layer, 0, 0)
+	_hud = layer
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.theme = get_tree().root.theme
 	canvas.add_child(layer)
@@ -382,9 +385,11 @@ func _show_detail(anchor: Control, text: String) -> void:
 	_detail_panel.visible = true
 	_detail_panel.reset_size()
 	var size := _detail_panel.get_combined_minimum_size()
+	# 坐标换算到 HUD 层内；宽屏时允许探进两侧留白
 	var vp := get_viewport().get_visible_rect().size
 	var r := anchor.get_global_rect()
-	var x := clampf(r.position.x, 16.0, vp.x - size.x - 16.0)
+	r.position -= _hud.global_position
+	var x := clampf(r.position.x, 16.0 - _hud.global_position.x, vp.x - _hud.global_position.x - size.x - 16.0)
 	var y := r.position.y - size.y - 12.0
 	if y < 16.0:
 		y = r.end.y + 12.0
@@ -487,7 +492,7 @@ func _refresh_tower_panel() -> void:
 	_tower_info.visible = _tower_info.text != ""
 	# 特性文字长时面板会变宽，贴住右边缘往左收，别出屏
 	_tower_panel.reset_size()
-	var right := get_viewport().get_visible_rect().size.x - 24.0
+	var right := _hud.size.x - 24.0
 	_tower_panel.position.x = minf(1460.0, right - _tower_panel.size.x)
 
 
@@ -546,7 +551,7 @@ func _leave() -> void:
 
 func _label(size: int, color: Color) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", UiFrame.font(size))
 	l.add_theme_color_override("font_color", color)
 	return l
 

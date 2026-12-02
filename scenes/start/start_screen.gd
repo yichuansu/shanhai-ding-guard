@@ -20,11 +20,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 80
-	root.offset_right = -80
-	root.offset_top = 40
-	root.offset_bottom = -40
+	UiFrame.center(root, 80, 40)
 	root.add_theme_constant_override("separation", 24)
 	add_child(root)
 	var title := _label(48, INK, "选择守鼎人")
@@ -172,7 +168,7 @@ func _on_start() -> void:
 func _label(size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", UiFrame.font(size))
 	l.add_theme_color_override("font_color", color)
 	return l
 

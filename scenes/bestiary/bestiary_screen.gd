@@ -24,11 +24,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 60
-	root.offset_right = -60
-	root.offset_top = 36
-	root.offset_bottom = -36
+	UiFrame.center(root, 60, 36)
 	root.add_theme_constant_override("separation", 20)
 	add_child(root)
 
@@ -155,7 +151,7 @@ func _card(id: StringName) -> Button:
 		b.add_theme_stylebox_override(s, box)
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, text_col)
-	b.add_theme_font_size_override("font_size", 26)
+	b.add_theme_font_size_override("font_size", UiFrame.font(26))
 	b.pressed.connect(_on_card.bind(id))
 	return b
 
@@ -235,7 +231,7 @@ func _add_recipe_hint(id: StringName) -> void:
 func _label(size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", UiFrame.font(size))
 	l.add_theme_color_override("font_color", color)
 	return l
 

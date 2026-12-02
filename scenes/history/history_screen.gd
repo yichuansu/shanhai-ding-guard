@@ -15,11 +15,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = 60
-	root.offset_right = -60
-	root.offset_top = 36
-	root.offset_bottom = -36
+	UiFrame.center(root, 60, 36)
 	root.add_theme_constant_override("separation", 18)
 	add_child(root)
 
@@ -124,6 +120,6 @@ func _beast_chip(b: Dictionary) -> Control:
 func _label(size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", UiFrame.font(size))
 	l.add_theme_color_override("font_color", color)
 	return l
