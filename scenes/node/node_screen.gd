@@ -383,9 +383,11 @@ func _row() -> HFlowContainer:
 func _card(text: String, callback: Callable, icon: Texture2D = null) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(400 if icon == null else 520, 230)
+	b.custom_minimum_size = Vector2(400 if icon == null else 460, 230)
 	if icon != null:
+		# 图在上、文字在下：文字占满卡片宽度，触屏大字也不至于挤成窄条
 		b.icon = icon
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.add_theme_constant_override("icon_max_width", 150)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT

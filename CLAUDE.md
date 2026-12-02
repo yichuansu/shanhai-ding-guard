@@ -49,10 +49,16 @@ python3 tools/art/make_backgrounds.py                               # 重新生�
 
 P1 / P2 玩法、图鉴、青州、守鼎人平衡与解锁、鼎劫、美术流程（30 只剪纸异兽、宣纸战场背景、铜鼎、青铜纹样界面）、圆润路径、异兽习得（含满了弹窗选择改学）、战绩与死因、每日挑战、Android 导出预设（`export_presets.cfg`：arm64、横屏沉浸、调试签名）。
 
-## 下一步（用户最近的意图）
+## 本地 Mac 打包与真机（已打通）
 
-1. **在本地 Mac 上打 Android 包并装到已连接的手机上看效果**：
-   - 需要 Godot 4.7.2 导出模板、JDK 17、Android SDK（platform-tools、build-tools），在编辑器设置 → 导出 → Android 填路径。
-   - `mkdir -p build/android && godot --headless --export-debug "Android" build/android/shanhai.apk && adb install -r build/android/shanhai.apk`，或编辑器右上角一键部署。
-2. 真机上要重点看：战斗阵容栏的数值和习得进度目前**只在鼠标悬停提示里**，触屏看不到，需要改成长按或详情面板；1920×1080 设计分辨率在小屏上的字号；鼎位和捕获的点击判定范围；敌人多时的帧率。
+- Godot 在 `/Applications/Godot.app/Contents/MacOS/Godot`（没有 `godot` 命令）；导出模板、Java 17 路径、调试 keystore 都已配好。
+- 打包安装：`mkdir -p build/android && /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-debug "Android" build/android/shanhai.apk && ~/Library/Android/sdk/platform-tools/adb install -r build/android/shanhai.apk`
+- 真机截图：`adb exec-out screencap -p > shot.png`。测试机是 OPPO 2400×1080（20:9）。
+- 推送用 `yichuansu` 账号：本仓库的 remote 带用户名、凭证走 `gh auth git-credential`（本机同时登录了两个 gh 账号）。
+- 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：界面内容放在居中的 1920 宽画幅里（新界面根节点用 `UiFrame.center`），触屏小字 ×1.2（`UiFrame.font`），桌面用 `-- --touch-ui` 模拟；截图验证用 `--resolution 2400x1080`。
+
+## 下一步
+
+1. 已完成：战斗阵容 / 技能长按看详情，宽屏居中，触屏字号，集市与奖励卡片改成图在上。
+2. 真机上还要看：鼎位和捕获的点击判定范围、敌人多时的帧率、长按手感。
 3. 之后可做：打击特效（命中火花、水墨晕染、收服剪纸飞散）、音乐音效、第三州。
