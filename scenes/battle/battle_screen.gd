@@ -6,10 +6,13 @@ extends Node2D
 ##   点带"可收"金圈的敌人 → 消耗镇鼎符捕获
 ##   点技能按钮 → 再点战场释放（金色圈是范围，右键取消）
 ##   右上角倒计时期间可"提前召唤"下一波，剩余时间越多奖励灵气越多
+##   长按（触屏）或悬停（鼠标）阵容里的异兽、技能按钮，弹出详情：数值、特性、习得进度
 
 const SLOT_PICK_RADIUS := 56.0
 const ENEMY_PICK_PADDING := 24.0
 const SHAKE_DECAY := 6.0
+const LONG_PRESS_MS := 400
+const LONG_PRESS_SLOP := 24.0
 
 var sim: BattleSim
 var clock := SimClock.new()
@@ -37,6 +40,16 @@ var _skill_aiming := false
 var _finished := false
 var _shake := 0.0
 var _roster_dirty := true
+var _detail_panel: PanelContainer
+var _detail_label: Label
+var _tower_info: Label
+var _hover_details := not DisplayServer.is_touchscreen_available()
+# 长按状态：按下的控件、按下时刻与位置；触发后吞掉这次松手的点击
+var _lp_control: Control
+var _lp_text := Callable()
+var _lp_start_ms := 0
+var _lp_origin := Vector2.ZERO
+var _lp_fired := false
 
 
 func _ready() -> void:
@@ -62,6 +75,7 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_shake = maxf(_shake - delta * SHAKE_DECAY, 0.0)
+	_check_long_press()
 	camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 18.0 * _shake * _shake
 	if _finished:
 		return
@@ -195,7 +209,7 @@ func _build_hud(def: BattleDef) -> void:
 	if sim.keeper != null and sim.keeper.skill != null:
 		_skill_button = _button("", _on_skill_pressed)
 		_skill_button.custom_minimum_size = Vector2(260, 56)
-		_skill_button.tooltip_text = sim.keeper.skill.description
+		_add_detail(_skill_button, func() -> String: return sim.keeper.skill.description)
 		top.add_child(_skill_button)
 	var title := _label(22, Color("59655f"))
 	title.text = def.display_name
@@ -233,6 +247,10 @@ func _build_hud(def: BattleDef) -> void:
 	_tower_panel.add_child(tbox)
 	_tower_title = _label(24, Color("1c2421"))
 	tbox.add_child(_tower_title)
+	_tower_info = _label(20, Color("3d4a44"))
+	_tower_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tower_info.custom_minimum_size = Vector2(400, 0)
+	tbox.add_child(_tower_info)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	tbox.add_child(row)
@@ -242,6 +260,17 @@ func _build_hud(def: BattleDef) -> void:
 	_recall_button = _button("", _on_recall_pressed)
 	_recall_button.custom_minimum_size = Vector2(140, 56)
 	row.add_child(_recall_button)
+
+	# 详情浮层：放在阵容栏上方，不挡点击
+	_detail_panel = PanelContainer.new()
+	_detail_panel.visible = false
+	_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail_panel.custom_minimum_size = Vector2(560, 0)
+	layer.add_child(_detail_panel)
+	_detail_label = _label(24, Color("1c2421"))
+	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_label.custom_minimum_size = Vector2(560, 0)
+	_detail_panel.add_child(_detail_label)
 
 	_result_panel = PanelContainer.new()
 	_result_panel.position = Vector2(660, 400)
@@ -275,19 +304,108 @@ func _rebuild_roster() -> void:
 			b.custom_minimum_size = Vector2(224, 84)
 		var tag := "·镇守" if def.guard_hp > 0 else ""
 		b.text = "%s·%s%s%s\n灵气 %d%s" % [def.display_name, Elements.DISPLAY[def.element], tag, "" if inst.tier == 1 else " ★%d" % inst.tier, def.deploy_cost, " · 悟" if inst.learned != &"" else ""]
-		var lines: PackedStringArray = ["伤害 %d · 每 %.1f 秒 · 射程 %d" % [def.damage, def.attack_interval_ticks / BattleSim.TICKS_PER_SECOND, int(def.attack_range)]]
-		for t in def.traits:
-			lines.append(t.description)
-		var learn := Learning.describe(Content.lib, inst)
-		if learn != "":
-			lines.append(learn)
-		b.tooltip_text = "\n".join(lines)
+		_add_detail(b, _beast_detail.bind(inst))
 		b.disabled = sim.is_deployed(inst.uid)
 		b.pressed.connect(_select.bind(inst.uid))
 		_roster_bar.add_child(b)
 
 
+func _beast_detail(inst: BeastInstance) -> String:
+	var def := sim.beast_def(inst.beast_id)
+	var lines: PackedStringArray = ["%s · %s" % [def.display_name, Elements.DISPLAY[def.element]],
+		"伤害 %d · 每 %.1f 秒 · 射程 %d" % [def.damage, def.attack_interval_ticks / BattleSim.TICKS_PER_SECOND, int(def.attack_range)]]
+	lines.append_array(_trait_lines(inst))
+	return "\n".join(lines)
+
+
+func _trait_lines(inst: BeastInstance) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	var def := sim.beast_def(inst.beast_id)
+	if def.guard_hp > 0:
+		lines.append("镇守：生命 %d，同时挡 %d 只" % [def.guard_hp, def.block_count])
+	for t in def.traits:
+		lines.append(t.description)
+	var learn := Learning.describe(Content.lib, inst)
+	if learn != "":
+		lines.append(learn)
+	return lines
+
+
+## 给控件挂上详情：触屏长按弹出（松手后保留，下次点按收起），鼠标悬停弹出。
+func _add_detail(c: Control, text: Callable) -> void:
+	c.gui_input.connect(_on_detail_input.bind(c, text))
+	if _hover_details:
+		c.mouse_entered.connect(func() -> void: _show_detail(c, text.call()))
+		c.mouse_exited.connect(_hide_detail)
+
+
+func _on_detail_input(event: InputEvent, c: Control, text: Callable) -> void:
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.pressed:
+			_lp_control = c
+			_lp_text = text
+			_lp_start_ms = Time.get_ticks_msec()
+			_lp_origin = mb.global_position
+			_lp_fired = false
+		elif _lp_control == c:
+			_lp_control = null
+		return
+	var mm := event as InputEventMouseMotion
+	if mm != null and _lp_control == c and mm.global_position.distance_to(_lp_origin) > LONG_PRESS_SLOP:
+		_lp_control = null
+
+
+func _check_long_press() -> void:
+	if _lp_control == null or _lp_fired:
+		return
+	if not is_instance_valid(_lp_control):
+		_lp_control = null
+		return
+	if Time.get_ticks_msec() - _lp_start_ms >= LONG_PRESS_MS:
+		_lp_fired = true
+		_show_detail(_lp_control, _lp_text.call())
+		Input.vibrate_handheld(30)
+
+
+## 长按刚触发时吞掉随后松手产生的点击。
+func _consume_long_press() -> bool:
+	if not _lp_fired:
+		return false
+	_lp_fired = false
+	_lp_control = null
+	return true
+
+
+func _show_detail(anchor: Control, text: String) -> void:
+	_detail_label.text = text
+	_detail_panel.visible = true
+	_detail_panel.reset_size()
+	var size := _detail_panel.get_combined_minimum_size()
+	var vp := get_viewport().get_visible_rect().size
+	var r := anchor.get_global_rect()
+	var x := clampf(r.position.x, 16.0, vp.x - size.x - 16.0)
+	var y := r.position.y - size.y - 12.0
+	if y < 16.0:
+		y = r.end.y + 12.0
+	_detail_panel.position = Vector2(x, y)
+
+
+func _hide_detail() -> void:
+	_detail_panel.visible = false
+
+
+func _input(event: InputEvent) -> void:
+	# 任意一次新的按下都先收起上一条详情（长按会重新弹出）
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and _detail_panel != null and _detail_panel.visible:
+		_hide_detail()
+
+
 func _select(uid: int) -> void:
+	if _consume_long_press():
+		_roster_dirty = true
+		return
 	selected_uid = -1 if uid == selected_uid else uid
 	view.selected_uid = selected_uid
 	if selected_uid >= 0:
@@ -365,6 +483,12 @@ func _refresh_tower_panel() -> void:
 		_upgrade_button.text = "升到 Lv.%d（灵气 %d）" % [t.level + 1, cost]
 		_upgrade_button.disabled = sim.spirit < cost
 	_recall_button.text = "收回 +%d" % sim.recall_refund(selected_slot)
+	_tower_info.text = "\n".join(_trait_lines(t.instance))
+	_tower_info.visible = _tower_info.text != ""
+	# 特性文字长时面板会变宽，贴住右边缘往左收，别出屏
+	_tower_panel.reset_size()
+	var right := get_viewport().get_visible_rect().size.x - 24.0
+	_tower_panel.position.x = minf(1460.0, right - _tower_panel.size.x)
 
 
 func _show_result() -> void:
@@ -378,6 +502,8 @@ func _show_result() -> void:
 
 
 func _on_skill_pressed() -> void:
+	if _consume_long_press():
+		return
 	if sim.keeper.skill.op == &"smite_strongest":
 		sim.queue_skill(Vector2.ZERO)
 		return
