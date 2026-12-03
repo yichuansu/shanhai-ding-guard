@@ -93,7 +93,7 @@ func _refresh() -> void:
 	_rules.text = ("本级规则：\n" + "\n".join(rules) if not rules.is_empty() else "第 0 级：没有额外规则。") + next_hint
 	var keeper: KeeperDef = Content.lib.keepers.get(_selected)
 	_start.disabled = keeper == null or not KeeperUnlocks.is_unlocked(keeper, Content.lib, Game.profile)
-	_note.text = "开始新的一局会放弃当前进行中的一局。" if Game.has_active_run() else ""
+	_note.text = "点「开始」会放弃当前这一局。" if Game.has_active_run() else ""
 
 
 ## 每日挑战：今天的守鼎人与鼎劫，一天一次。
@@ -153,7 +153,8 @@ func _keeper_card(id: StringName) -> Button:
 		lines.append("进度：" + KeeperUnlocks.progress_text(k, Content.lib, Game.profile))
 	var b := Button.new()
 	b.text = "\n".join(lines)
-	b.custom_minimum_size = Vector2(0, 300)
+	b.custom_minimum_size = Vector2(0, 0)
+	b.add_theme_font_size_override("font_size", 22)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
