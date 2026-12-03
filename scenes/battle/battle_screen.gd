@@ -68,6 +68,8 @@ func _ready() -> void:
 	view.sim = sim
 	view.clock = clock
 	_build_hud(def)
+	_fit_camera()
+	get_viewport().size_changed.connect(_fit_camera)
 	sim.begin()
 	_refresh_hud()
 
@@ -200,7 +202,7 @@ func _build_hud(def: BattleDef) -> void:
 	layer.theme = get_tree().root.theme
 	canvas.add_child(layer)
 	var top := HBoxContainer.new()
-	top.position = Vector2(40, 24)
+	top.position = Vector2(24, 16)
 	top.add_theme_constant_override("separation", 20)
 	layer.add_child(top)
 	_status = _label(26, Color("1c2421"))
@@ -214,19 +216,20 @@ func _build_hud(def: BattleDef) -> void:
 		_skill_button.custom_minimum_size = Vector2(260, 56)
 		_add_detail(_skill_button, func() -> String: return sim.keeper.skill.description)
 		top.add_child(_skill_button)
+
+	# 左上一列：战斗名、五行阵、下一波预告、提前召唤
+	var wave_box := VBoxContainer.new()
+	wave_box.position = Vector2(24, 84)
+	wave_box.custom_minimum_size = Vector2(340, 0)
+	wave_box.add_theme_constant_override("separation", 6)
+	layer.add_child(wave_box)
 	var title := _label(22, Color("59655f"))
 	title.text = def.display_name
-	top.add_child(title)
-
+	wave_box.add_child(title)
 	_formation_label = _label(22, Color("1f5a4e"))
-	_formation_label.position = Vector2(40, 92)
-	layer.add_child(_formation_label)
-
-	var wave_box := VBoxContainer.new()
-	wave_box.position = Vector2(40, 140)
-	wave_box.custom_minimum_size = Vector2(340, 0)
-	wave_box.add_theme_constant_override("separation", 8)
-	layer.add_child(wave_box)
+	_formation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_formation_label.custom_minimum_size = Vector2(340, 0)
+	wave_box.add_child(_formation_label)
 	_wave_label = _label(22, Color("1c2421"))
 	_wave_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_wave_label.custom_minimum_size = Vector2(340, 0)
@@ -235,13 +238,14 @@ func _build_hud(def: BattleDef) -> void:
 	_call_button.custom_minimum_size = Vector2(320, 56)
 	wave_box.add_child(_call_button)
 
+	# 阵容栏贴底，往上长
 	_roster_bar = HBoxContainer.new()
-	_roster_bar.position = Vector2(40, 960)
 	_roster_bar.add_theme_constant_override("separation", 12)
 	layer.add_child(_roster_bar)
+	_roster_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
+	_roster_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	_tower_panel = PanelContainer.new()
-	_tower_panel.position = Vector2(1460, 300)
 	_tower_panel.custom_minimum_size = Vector2(400, 0)
 	_tower_panel.visible = false
 	layer.add_child(_tower_panel)
@@ -263,6 +267,10 @@ func _build_hud(def: BattleDef) -> void:
 	_recall_button = _button("", _on_recall_pressed)
 	_recall_button.custom_minimum_size = Vector2(140, 56)
 	row.add_child(_recall_button)
+	# 右上贴边，面板变宽时往左长
+	_tower_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	_tower_panel.offset_top = 96
+	_tower_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	# 详情浮层：放在阵容栏上方，不挡点击
 	_detail_panel = PanelContainer.new()
@@ -276,7 +284,6 @@ func _build_hud(def: BattleDef) -> void:
 	_detail_panel.add_child(_detail_label)
 
 	_result_panel = PanelContainer.new()
-	_result_panel.position = Vector2(660, 400)
 	_result_panel.custom_minimum_size = Vector2(600, 240)
 	_result_panel.visible = false
 	layer.add_child(_result_panel)
@@ -288,6 +295,16 @@ func _build_hud(def: BattleDef) -> void:
 	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_result_label)
 	box.add_child(_button("继续", _leave))
+	_result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	_result_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_result_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+
+
+## 战场按 1920×1080 设计：缩放镜头让整块战场塞进当前视口（触屏放大界面后视口变小）。
+func _fit_camera() -> void:
+	var vp := get_viewport_rect().size
+	var z := minf(vp.x / UiFrame.DESIGN_WIDTH, vp.y / UiFrame.DESIGN_HEIGHT)
+	camera.zoom = Vector2(z, z)
 
 
 func _rebuild_roster() -> void:
@@ -490,10 +507,6 @@ func _refresh_tower_panel() -> void:
 	_recall_button.text = "收回 +%d" % sim.recall_refund(selected_slot)
 	_tower_info.text = "\n".join(_trait_lines(t.instance))
 	_tower_info.visible = _tower_info.text != ""
-	# 特性文字长时面板会变宽，贴住右边缘往左收，别出屏
-	_tower_panel.reset_size()
-	var right := _hud.size.x - 24.0
-	_tower_panel.position.x = minf(1460.0, right - _tower_panel.size.x)
 
 
 func _show_result() -> void:
@@ -551,7 +564,7 @@ func _leave() -> void:
 
 func _label(size: int, color: Color) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", UiFrame.font(size))
+	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
 

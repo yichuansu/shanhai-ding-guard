@@ -32,7 +32,8 @@ func _ready() -> void:
 	area.add_child(_lines)
 	_columns = HBoxContainer.new()
 	_columns.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_columns.add_theme_constant_override("separation", 60)
+	# 各列等分宽度、节点居中：窄屏（触屏放大后）也能把整张路线图放下
+	_columns.add_theme_constant_override("separation", 12)
 	area.add_child(_columns)
 	area.resized.connect(_lines.queue_redraw)
 	_report = _label(22)
@@ -95,7 +96,8 @@ func _refresh() -> void:
 			var b := Button.new()
 			var mark := "✓ " if run.visited.has(id) else ""
 			b.text = mark + MapNode.DISPLAY[node.type]
-			b.custom_minimum_size = Vector2(150, 72)
+			b.custom_minimum_size = Vector2(130, 72)
+			b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			b.disabled = not available.has(id)
 			b.pressed.connect(_on_node.bind(id))
 			col.add_child(b)
@@ -139,6 +141,6 @@ func _on_node(id: int) -> void:
 
 func _label(size: int) -> Label:
 	var l := Label.new()
-	l.add_theme_font_size_override("font_size", UiFrame.font(size))
+	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", Color("1c2421"))
 	return l

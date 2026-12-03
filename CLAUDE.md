@@ -55,10 +55,10 @@ P1 / P2 玩法、图鉴、青州、守鼎人平衡与解锁、鼎劫、美术流
 - 打包安装：`mkdir -p build/android && /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-debug "Android" build/android/shanhai.apk && ~/Library/Android/sdk/platform-tools/adb install -r build/android/shanhai.apk`
 - 真机截图：`adb exec-out screencap -p > shot.png`。测试机是 OPPO 2400×1080（20:9）。
 - 推送用 `yichuansu` 账号：本仓库的 remote 带用户名、凭证走 `gh auth git-credential`（本机同时登录了两个 gh 账号）。
-- 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：界面内容放在居中的 1920 宽画幅里（新界面根节点用 `UiFrame.center`），触屏小字 ×1.2（`UiFrame.font`），桌面用 `-- --touch-ui` 模拟；截图验证用 `--resolution 2400x1080`。
+- 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：触屏上整个界面放大 1.5 倍（根窗口 `content_scale_factor`，相当于 1280×720 级别画布，20:9 手机上视口约 1600×720），所以界面要按 720 高能放下来排版、元素贴边用锚点而不是写死 1920×1080 坐标；内容放在居中、最宽 1920 的画幅里（新界面根节点用 `UiFrame.center`）；战场镜头按视口缩放（`_fit_camera`）。桌面用 `-- --touch-ui` 模拟，截图验证用 `--resolution 2400x1080`。
 
 ## 下一步
 
-1. 已完成：战斗阵容 / 技能长按看详情，宽屏居中，触屏字号，集市与奖励卡片改成图在上。
+1. 已完成：战斗阵容 / 技能长按看详情，宽屏居中，触屏整体放大 1.5 倍，集市与奖励卡片改成图在上。
 2. 真机上还要看：鼎位和捕获的点击判定范围、敌人多时的帧率、长按手感。
 3. 之后可做：打击特效（命中火花、水墨晕染、收服剪纸飞散）、音乐音效、第三州。

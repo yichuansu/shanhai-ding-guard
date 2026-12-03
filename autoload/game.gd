@@ -27,11 +27,8 @@ func _ready() -> void:
 	# 界面主题在运行时挂到根窗口，而不是写进工程设置：
 	# 工程设置里的主题会在启动时、资源导入之前加载，全新克隆第一次打开会报字体缺失。
 	if ResourceLoader.exists(UI_THEME):
-		var theme: Theme = load(UI_THEME)
-		if UiFrame.touch_ui:
-			theme = theme.duplicate()
-			theme.default_font_size = UiFrame.font(theme.default_font_size)
-		get_tree().root.theme = theme
+		get_tree().root.theme = load(UI_THEME)
+	UiFrame.apply_scale(get_tree().root)
 	profile = Profile.from_dict(SaveStore.load_json(PROFILE_PATH))
 	var data := SaveStore.load_json(RUN_PATH)
 	if not data.is_empty():

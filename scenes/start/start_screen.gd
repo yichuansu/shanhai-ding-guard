@@ -21,16 +21,21 @@ func _ready() -> void:
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
 	UiFrame.center(root, 80, 40)
-	root.add_theme_constant_override("separation", 24)
+	# 排得紧凑些：触屏整体放大后（约 1280×720 级别的画布）也要一屏放下
+	root.add_theme_constant_override("separation", 16)
 	add_child(root)
-	var title := _label(48, INK, "选择守鼎人")
-	root.add_child(title)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 32)
+	root.add_child(head)
+	head.add_child(_label(48, INK, "选择守鼎人"))
 	var stats := _label(22, MUTED, "已开局 %d 次 · 通关 %d 次 · 图鉴收录 %d/%d" % [Game.profile.runs_started, Game.profile.runs_won,
 		Bestiary.progress(Content.lib, Game.profile).x, Bestiary.progress(Content.lib, Game.profile).y])
-	root.add_child(stats)
+	stats.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(stats)
 	root.add_child(_daily_row())
 	_cards = HBoxContainer.new()
 	_cards.add_theme_constant_override("separation", 20)
+	_cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(_cards)
 
 	var asc_row := HBoxContainer.new()
@@ -44,21 +49,25 @@ func _ready() -> void:
 	asc_row.add_child(_button("＋", func() -> void: _set_level(_level + 1), 70))
 	_rules = _label(22, MUTED)
 	_rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_rules.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(_rules)
+	_rules.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rules.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	asc_row.add_child(_rules)
 
-	_note = _label(22, Color("b04f2c"))
-	root.add_child(_note)
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 16)
 	root.add_child(bottom)
-	_start = _button("开始", _on_start, 260)
+	_start = _button("开始", _on_start, 220)
 	bottom.add_child(_start)
 	if Game.has_active_run():
-		bottom.add_child(_button("继续当前一局", Game.goto_map, 260))
-	bottom.add_child(_button("山海经图鉴", Game.goto_bestiary, 260))
-	bottom.add_child(_button("战绩", Game.goto_history, 200))
-	bottom.add_child(_button("美术预览", Game.goto_art_preview, 260))
+		bottom.add_child(_button("继续当前一局", Game.goto_map, 220))
+	bottom.add_child(_button("山海经图鉴", Game.goto_bestiary, 220))
+	bottom.add_child(_button("战绩", Game.goto_history, 160))
+	bottom.add_child(_button("美术预览", Game.goto_art_preview, 200))
+	_note = _label(22, Color("b04f2c"))
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bottom.add_child(_note)
 
 	var unlocked := KeeperUnlocks.unlocked_ids(Content.lib, Game.profile)
 	_selected = unlocked[0] if not unlocked.is_empty() else &""
@@ -113,6 +122,8 @@ func _daily_row() -> Control:
 		lines.append(" · ".join(info))
 	var label := _label(22, BRONZE, "\n".join(lines))
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(label)
 	return row
 
@@ -125,7 +136,7 @@ func _on_daily() -> void:
 func _keeper_card(id: StringName) -> Button:
 	var k: KeeperDef = Content.lib.keepers[id]
 	var unlocked := KeeperUnlocks.is_unlocked(k, Content.lib, Game.profile)
-	var lines := PackedStringArray([k.display_name, ""])
+	var lines := PackedStringArray([k.display_name])
 	if unlocked:
 		lines.append(k.description)
 		lines.append("技能 · %s：%s（灵气 %d）" % [k.skill.display_name, k.skill.description, k.skill.spirit_cost])
@@ -142,7 +153,8 @@ func _keeper_card(id: StringName) -> Button:
 		lines.append("进度：" + KeeperUnlocks.progress_text(k, Content.lib, Game.profile))
 	var b := Button.new()
 	b.text = "\n".join(lines)
-	b.custom_minimum_size = Vector2(560, 380)
+	b.custom_minimum_size = Vector2(0, 300)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.toggle_mode = true
@@ -168,7 +180,7 @@ func _on_start() -> void:
 func _label(size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", UiFrame.font(size))
+	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
 

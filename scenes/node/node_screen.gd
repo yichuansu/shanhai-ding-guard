@@ -407,7 +407,7 @@ func _button(text: String, callback: Callable, width: int = 200) -> Button:
 func _label(size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", UiFrame.font(size))
+	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	return l
 
