@@ -34,7 +34,9 @@ func _ready() -> void:
 	top.add_child(_label(40, INK, "战绩"))
 
 	var history: Array = Game.profile.history
-	root.add_child(_label(24, MUTED, _overview_text(history)))
+	var overview := _label(24, MUTED, _overview_text(history))
+	overview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(overview)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -73,6 +75,8 @@ func _entry_card(e: Dictionary) -> Control:
 	var cause := RunHistory.cause_text(Content.lib, e)
 	if cause != "":
 		box.add_child(_label(24, DANGER, cause))
+	for c in box.get_children():
+		(c as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	var roster_row := HFlowContainer.new()
 	roster_row.add_theme_constant_override("h_separation", 14)
@@ -86,9 +90,11 @@ func _entry_card(e: Dictionary) -> Control:
 	for id: Variant in e.get("relics", []):
 		var r: RelicDef = Content.lib.relics.get(StringName(str(id)))
 		relic_names.append(r.display_name if r else str(id))
-	box.add_child(_label(22, MUTED, "打赢 %d 场 · 致命一击 %d · 捕获 %d · 贝币 %d · 种子 %d%s" % [
+	var stat_line := _label(22, MUTED, "打赢 %d 场 · 致命一击 %d · 捕获 %d · 贝币 %d · 种子 %d%s" % [
 		int(stats.get("battles", 0)), int(stats.get("kills", 0)), int(stats.get("captures", 0)), int(stats.get("shells", 0)),
-		int(e.get("seed", 0)), "" if relic_names.is_empty() else " · 法宝：" + "、".join(relic_names)]))
+		int(e.get("seed", 0)), "" if relic_names.is_empty() else " · 法宝：" + "、".join(relic_names)])
+	stat_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(stat_line)
 	for tip in RunHistory.tips(Content.lib, e):
 		var l := _label(22, BRONZE, "下一局：" + tip)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

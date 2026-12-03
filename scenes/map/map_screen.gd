@@ -21,6 +21,8 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 24)
 	add_child(root)
 	_header = _label(30)
+	# 阵容一长这行会很长：换行，别把整个界面撑出屏幕
+	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_header)
 	var area := Control.new()
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL

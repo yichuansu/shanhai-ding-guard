@@ -28,6 +28,7 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 22)
 	add_child(root)
 	_header = _label(24, MUTED)
+	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_header)
 	_title = _label(44, INK)
 	root.add_child(_title)
