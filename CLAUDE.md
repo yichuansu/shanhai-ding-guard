@@ -54,6 +54,10 @@ P1 / P2 玩法、图鉴、青州、守鼎人平衡与解锁、鼎劫、美术流
 - Godot 在 `/Applications/Godot.app/Contents/MacOS/Godot`（没有 `godot` 命令）；导出模板、Java 17 路径、调试 keystore 都已配好。
 - 打包安装：`mkdir -p build/android && /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-debug "Android" build/android/shanhai.apk && ~/Library/Android/sdk/platform-tools/adb install -r build/android/shanhai.apk`
 - 真机截图：`adb exec-out screencap -p > shot.png`。测试机是 OPPO 2400×1080（20:9）。
+- iOS 真机（iPhone 15 Plus "Alvis phone"，UDID `00008120-000615642142201E`）：`export_presets.cfg` 的 "iOS" 预设只导出 Xcode 工程，再用 xcodebuild 签名编译、devicectl 安装：
+  - `/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --export-debug "iOS" build/ios/shanhai.ipa`
+  - `cd build/ios && xcodebuild -project shanhai.xcodeproj -scheme shanhai -configuration Debug -destination 'id=<UDID>' -derivedDataPath dd -allowProvisioningUpdates DEVELOPMENT_TEAM=LL4U4P9YZ5 CODE_SIGN_STYLE=Automatic build`
+  - `xcrun devicectl device install app --device <UDID> dd/Build/Products/Debug-iphoneos/shanhai.app && xcrun devicectl device process launch --device <UDID> com.shanhai.dingguard`
 - 推送用 `yichuansu` 账号：本仓库的 remote 带用户名、凭证走 `gh auth git-credential`（本机同时登录了两个 gh 账号）。
 - 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：触屏上整个界面放大 1.5 倍（根窗口 `content_scale_factor`，相当于 1280×720 级别画布，20:9 手机上视口约 1600×720），所以界面要按 720 高能放下来排版、元素贴边用锚点而不是写死 1920×1080 坐标；内容放在居中、最宽 1920 的画幅里（新界面根节点用 `UiFrame.center`）；战场镜头按视口缩放（`_fit_camera`）。桌面用 `-- --touch-ui` 模拟，截图验证用 `--resolution 2400x1080`。
 
