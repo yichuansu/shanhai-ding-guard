@@ -418,7 +418,7 @@ const RAIL_WIDTH := 196.0
 ## 每样东西在世界里要占的框（相对它的坐标）：敌人画在路上方、异兽画在鼎位上方、铜鼎下面有名字
 const PATH_BOX := Rect2(-40, -100, 80, 140)
 const SLOT_BOX := Rect2(-70, -130, 140, 200)
-const DING_BOX := Rect2(-90, -110, 180, 230)
+const DING_BOX := Rect2(-90, -110, 180, 260)
 ## 界面元素四周再留一点空
 const OBSTACLE_PAD := 6.0
 const FIT_STEP := 0.96
