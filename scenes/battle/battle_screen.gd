@@ -1,7 +1,9 @@
 extends Node2D
 ## 守鼎战控制器：驱动 SimClock → BattleSim，把点击翻译成意图，刷新 HUD，按事件播音效和震屏。
-## 布局（按手机横屏排）：战场铺满，界面只占四角和顶部中间的小条，建造 / 升级就地弹出。
-##   左上资源条、顶部中间波次条（含提前召唤）、右上暂停 / 倍速、左下技能、右下五行阵（成阵才显示）
+## 布局（按手机横屏排）：战场铺满，界面只占边角的小条，建造 / 升级就地弹出。两种排法，_fit_camera 自动挑战场更大的那种：
+##   顶栏：左上资源条、顶部中间波次条（含提前召唤）、右上暂停 / 倍速、左下技能、右下五行阵（成阵才显示）
+##   侧栏（宽屏手机，战场左右本来就有空）：左列资源 + 技能，右列暂停 / 倍速 + 波次，顶部完全让给战场
+## 界面都在安全区以内（避开圆角、灵动岛、底部横条），战场背景照样铺满全屏。
 ## 操作：
 ##   点空鼎位 → 鼎位旁弹出可部署的异兽，点一只就部署（鼠标悬停选项可预览射程）
 ##   点已部署的异兽 → 旁边弹出升级 / 收回（长按面板看特性）
@@ -28,6 +30,12 @@ var selected_slot := -1
 @onready var camera: Camera2D = $Camera
 
 var _status: Label
+var _res_chip: PanelContainer
+var _wave_chip: PanelContainer
+var _wave_box: BoxContainer
+var _ctl: BoxContainer
+var _right_col: VBoxContainer
+var _side_layout := false
 var _build_panel: PanelContainer
 var _build_row: HBoxContainer
 var _build_buttons: Dictionary = {}  # uid → Button
@@ -204,51 +212,52 @@ func _build_hud(_def: BattleDef) -> void:
 	layer.theme = get_tree().root.theme
 	canvas.add_child(layer)
 
-	# 左上：资源条
-	var res_chip := _chip()
-	layer.add_child(res_chip)
-	res_chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	# 资源条（顶栏时在左上一行，侧栏时在左列竖排）
+	_res_chip = _chip()
+	layer.add_child(_res_chip)
+	_res_chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
 	_status = _label(24, Color("1c2421"))
-	res_chip.add_child(_status)
+	_res_chip.add_child(_status)
 
-	# 顶部中间：波次条（倒计时 + 提前召唤）
-	var wave_chip := _chip()
-	layer.add_child(wave_chip)
-	wave_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
-	wave_chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	var wave_row := HBoxContainer.new()
-	wave_row.add_theme_constant_override("separation", 12)
-	wave_chip.add_child(wave_row)
+	# 波次条：倒计时 + 提前召唤（顶栏时在顶部中间，侧栏时在右列）
+	_wave_chip = _chip()
+	layer.add_child(_wave_chip)
+	_wave_box = BoxContainer.new()
+	_wave_box.add_theme_constant_override("separation", 10)
+	_wave_chip.add_child(_wave_box)
 	_wave_label = _label(22, Color("1c2421"))
 	_wave_label.custom_minimum_size = Vector2(0, 48)
 	_wave_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	wave_row.add_child(_wave_label)
+	_wave_box.add_child(_wave_label)
 	_call_button = _button("", _on_call_pressed)
-	_call_button.custom_minimum_size = Vector2(0, 48)
+	_call_button.custom_minimum_size = Vector2(0, 52)
 	_call_button.add_theme_font_size_override("font_size", 22)
-	wave_row.add_child(_call_button)
+	_wave_box.add_child(_call_button)
 
-	# 右上：暂停、倍速
-	var ctl := HBoxContainer.new()
-	ctl.add_theme_constant_override("separation", 10)
-	layer.add_child(ctl)
+	# 暂停、倍速（右上）
+	_ctl = BoxContainer.new()
+	_ctl.add_theme_constant_override("separation", 10)
+	layer.add_child(_ctl)
 	_pause_button = _button("暂停", _toggle_pause)
-	_pause_button.custom_minimum_size = Vector2(96, 56)
-	ctl.add_child(_pause_button)
+	_pause_button.custom_minimum_size = Vector2(90, 56)
+	_ctl.add_child(_pause_button)
 	_speed_button = _button("", _toggle_speed)
-	_speed_button.custom_minimum_size = Vector2(96, 56)
-	ctl.add_child(_speed_button)
-	ctl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	ctl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_speed_button.custom_minimum_size = Vector2(90, 56)
+	_ctl.add_child(_speed_button)
+
+	# 侧栏时的右列：暂停 / 倍速在上，波次在下
+	_right_col = VBoxContainer.new()
+	_right_col.add_theme_constant_override("separation", 10)
+	_right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_right_col)
+	_right_col.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
+	_right_col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	# 左下：守鼎人技能
 	if sim.keeper != null and sim.keeper.skill != null:
 		_skill_button = _button("", _on_skill_pressed)
-		_skill_button.custom_minimum_size = Vector2(240, 64)
 		_add_detail(_skill_button, func() -> String: return sim.keeper.skill.description)
 		layer.add_child(_skill_button)
-		_skill_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-		_skill_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	# 右下：五行阵（成阵才显示）
 	_formation_chip = _chip()
@@ -257,7 +266,8 @@ func _build_hud(_def: BattleDef) -> void:
 	layer.add_child(_formation_chip)
 	_formation_label = _label(20, Color("1f5a4e"))
 	_formation_chip.add_child(_formation_label)
-	_formation_chip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	_formation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_formation_chip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
 	_formation_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_formation_chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
@@ -340,33 +350,81 @@ func _chip() -> PanelContainer:
 	return p
 
 
-## 镜头只框住战场实际用到的范围（路线、鼎位、铜鼎，四周留出敌人身高和顶部界面的位置），
-## 而不是整张 1920×1080 设计画面：手机宽屏上战场能放大两成左右，鼎位更好点。
+## 镜头只框住战场实际用到的范围（路线、鼎位、铜鼎，四周留出敌人身高和铜鼎名字的位置），
+## 而不是整张 1920×1080 设计画面；再扣掉界面占的地方（安全区 + 顶栏或两侧栏）。
+## 顶栏、侧栏两种排法各算一次，取战场放得更大的那种：宽屏手机左右本来就有空，一般是侧栏；16:9、平板一般是顶栏。
 ## 镜头中心夹在背景出血范围内，边缘不会露底。
 const FIT_PAD_SIDE := 90.0
-const FIT_PAD_TOP := 170.0
-const FIT_PAD_BOTTOM := 110.0
+const FIT_PAD_TOP := 130.0
+const FIT_PAD_BOTTOM := 90.0
 const BG_RECT := Rect2(-300, -180, 2520, 1440)
+const HUD_MARGIN := 10
+## 顶栏布局占的高度、侧栏布局每列的宽度（界面画布单位）
+const TOP_BAR := 72.0
+const RAIL_WIDTH := 196.0
 
 
 func _fit_camera() -> void:
 	var vp := get_viewport_rect().size
+	var safe := UiFrame.safe_insets(get_viewport())
 	var r := Rect2(sim.path.points[0], Vector2.ZERO)
 	for p in sim.path.points:
 		r = r.expand(p)
 	for p in sim.battle.slots:
 		r = r.expand(p)
 	r = r.grow_individual(FIT_PAD_SIDE, FIT_PAD_TOP, FIT_PAD_SIDE, FIT_PAD_BOTTOM)
-	var z := minf(vp.x / r.size.x, vp.y / r.size.y)
-	# 至少和原来框整张设计画面一样大，背景也不会小到露边
-	z = maxf(z, minf(vp.x / UiFrame.DESIGN_WIDTH, vp.y / UiFrame.DESIGN_HEIGHT))
+	var inner := Rect2(safe.x, safe.y, vp.x - safe.x - safe.z, vp.y - safe.y - safe.w)
+	var top_area := inner.grow_side(SIDE_TOP, -TOP_BAR)
+	var side_area := inner.grow_individual(-RAIL_WIDTH - HUD_MARGIN, 0, -RAIL_WIDTH - HUD_MARGIN, 0)
+	var z_top := minf(top_area.size.x / r.size.x, top_area.size.y / r.size.y)
+	var z_side := minf(side_area.size.x / r.size.x, side_area.size.y / r.size.y)
+	_side_layout = z_side > z_top
+	var area := side_area if _side_layout else top_area
+	var z := maxf(z_side, z_top)
 	z = maxf(z, maxf(vp.x / BG_RECT.size.x, vp.y / BG_RECT.size.y))
 	camera.zoom = Vector2(z, z)
+	# 让战场内容的中心落在可用区域的中心
+	var c := r.get_center() - (area.get_center() - vp / 2.0) / z
 	var half := vp / z / 2.0
-	var c := r.get_center()
 	camera.position = Vector2(
 		clampf(c.x, BG_RECT.position.x + half.x, BG_RECT.end.x - half.x),
 		clampf(c.y, BG_RECT.position.y + half.y, BG_RECT.end.y - half.y))
+	_apply_layout()
+
+
+func _apply_layout() -> void:
+	var side := _side_layout
+	var rail := Vector2(RAIL_WIDTH, 0) if side else Vector2.ZERO
+	_reparent_to(_ctl, _right_col if side else _hud)
+	_reparent_to(_wave_chip, _right_col if side else _hud)
+	if side:
+		_right_col.move_child(_ctl, 0)
+	else:
+		_ctl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
+		_ctl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_wave_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
+		_wave_chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_wave_box.vertical = side
+	_ctl.alignment = BoxContainer.ALIGNMENT_END
+	_res_chip.custom_minimum_size = rail
+	_wave_chip.custom_minimum_size = rail
+	_wave_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if side else TextServer.AUTOWRAP_OFF
+	_formation_chip.custom_minimum_size = rail
+	_formation_label.custom_minimum_size = Vector2(RAIL_WIDTH - 28, 0) if side else Vector2.ZERO
+	if _skill_button != null:
+		_skill_button.custom_minimum_size = Vector2(RAIL_WIDTH, 84) if side else Vector2(240, 64)
+		_skill_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
+		_skill_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_res_chip.reset_size()
+	_wave_chip.reset_size()
+	if sim != null:
+		_refresh_hud()
+
+
+func _reparent_to(c: Control, parent: Control) -> void:
+	if c.get_parent() != parent:
+		c.get_parent().remove_child(c)
+		parent.add_child(c)
 
 
 ## 建造菜单：列出没上场的异兽，图在上、名字和灵气在下。
@@ -425,14 +483,12 @@ func _place_popup(panel: Control, world_pos: Vector2) -> void:
 	var xf := get_viewport().get_canvas_transform()
 	var gap := POPUP_GAP * xf.get_scale().y
 	var p := xf * world_pos - _hud.global_position
-	var vp := get_viewport().get_visible_rect().size
+	var area := _hud.size
 	var x := p.x - size.x / 2.0
 	var y := p.y - gap - size.y
-	if y < 76.0:
+	if y < (8.0 if _side_layout else TOP_BAR):
 		y = p.y + gap
-	var left := 8.0 - _hud.global_position.x
-	var right := vp.x - _hud.global_position.x - size.x - 8.0
-	panel.position = Vector2(clampf(x, left, right), clampf(y, 8.0, vp.y - size.y - 8.0))
+	panel.position = Vector2(clampf(x, 8.0, area.x - size.x - 8.0), clampf(y, 8.0, area.y - size.y - 8.0))
 
 
 func _beast_detail(inst: BeastInstance) -> String:
@@ -507,15 +563,14 @@ func _show_detail(anchor: Control, text: String) -> void:
 	_detail_panel.visible = true
 	_detail_panel.reset_size()
 	var size := _detail_panel.get_combined_minimum_size()
-	# 坐标换算到 HUD 层内；宽屏时允许探进两侧留白
-	var vp := get_viewport().get_visible_rect().size
+	# 坐标换算到 HUD 层（安全区）内，放不下就往回夹
 	var r := anchor.get_global_rect()
 	r.position -= _hud.global_position
-	var x := clampf(r.position.x, 16.0 - _hud.global_position.x, vp.x - _hud.global_position.x - size.x - 16.0)
+	var x := clampf(r.position.x, 8.0, _hud.size.x - size.x - 8.0)
 	var y := r.position.y - size.y - 12.0
-	if y < 16.0:
+	if y < 8.0:
 		y = r.end.y + 12.0
-	_detail_panel.position = Vector2(x, y)
+	_detail_panel.position = Vector2(x, clampf(y, 8.0, _hud.size.y - size.y - 8.0))
 
 
 func _hide_detail() -> void:
@@ -541,24 +596,27 @@ func _select_slot(slot: int) -> void:
 
 
 func _refresh_hud() -> void:
-	_status.text = "鼎 %d/%d　灵气 %d　镇鼎符 %d　收服 %d" % [
-		maxi(sim.ding_hp, 0), sim.ding_max, sim.spirit, sim.talismans, sim.captured_beasts.size()]
-	_speed_button.text = "×%d" % int(clock.speed)
+	var sep := "\n" if _side_layout else "　"
+	_status.text = sep.join(["鼎 %d/%d" % [maxi(sim.ding_hp, 0), sim.ding_max], "灵气 %d" % sim.spirit,
+		"镇鼎符 %d" % sim.talismans, "收服 %d" % sim.captured_beasts.size()])
+	# 按钮上写"点了会变成什么"容易误会，这里写当前倍速
+	_speed_button.text = "%d 倍速" % int(clock.speed)
 	_pause_button.text = "继续" if clock.paused else "暂停"
 	if _skill_button != null:
 		var skill := sim.keeper.skill
+		var bsep := "\n" if _side_layout else " · "
 		if _skill_aiming:
 			_skill_button.text = "点战场释放"
 		elif sim.skill_cooldown > 0:
-			_skill_button.text = "%s %.1f 秒" % [skill.display_name, sim.skill_cooldown / BattleSim.TICKS_PER_SECOND]
+			_skill_button.text = "%s%s%.1f 秒" % [skill.display_name, bsep, sim.skill_cooldown / BattleSim.TICKS_PER_SECOND]
 		else:
-			_skill_button.text = "%s · 灵气 %d" % [skill.display_name, skill.spirit_cost]
+			_skill_button.text = "%s%s灵气 %d" % [skill.display_name, bsep, skill.spirit_cost]
 		_skill_button.disabled = not sim.skill_ready() and not _skill_aiming
 	var parts: PackedStringArray = []
 	for f in Content.lib.formation_list():
 		if sim.active_formations.has(f.element):
 			parts.append("%s阵·%s（%d）" % [Elements.DISPLAY[f.element], f.display_name, sim.active_formations[f.element]])
-	_formation_label.text = "　".join(parts)
+	_formation_label.text = ("\n" if _side_layout else "　").join(parts)
 	_formation_chip.visible = not parts.is_empty()
 	_refresh_wave_panel()
 	_refresh_popups()
@@ -568,8 +626,9 @@ func _refresh_wave_panel() -> void:
 	var preview := sim.next_wave_preview()
 	var gap := sim.wave_gap_remaining()
 	var head := "第 %d/%d 波" % [sim.current_wave_number(), sim.wave_count()]
+	var sep := "\n" if _side_layout else " · "
 	if preview.is_empty():
-		_wave_label.text = head + " · 最后一波，守住！"
+		_wave_label.text = head + sep + "最后一波，守住！"
 		_call_button.visible = false
 		return
 	var names: PackedStringArray = []
@@ -577,14 +636,14 @@ func _refresh_wave_panel() -> void:
 		var def := sim.beast_def(id)
 		names.append("%s×%d" % [def.display_name if def else String(id), preview[id]])
 	# 敌人种类多时只列前两种，免得波次条把顶部撑满
-	var who := "、".join(names.slice(0, 2)) + ("等" if names.size() > 2 else "")
+	var who := ("\n" if _side_layout else "、").join(names.slice(0, 2)) + ("等" if names.size() > 2 else "")
 	if gap > 0:
-		_wave_label.text = "%s · %.0f 秒后 · %s" % [head, ceilf(gap / BattleSim.TICKS_PER_SECOND), who]
+		_wave_label.text = "%s%s%.0f 秒后%s%s" % [head, sep, ceilf(gap / BattleSim.TICKS_PER_SECOND), sep, who]
 		_call_button.visible = true
 		var bonus := sim.early_call_bonus()
 		_call_button.text = "提前召唤 +%d" % bonus if bonus > 0 else "立即召唤"
 	else:
-		_wave_label.text = "%s · %s 来袭" % [head, who]
+		_wave_label.text = ("%s\n来袭：\n%s" if _side_layout else "%s · %s 来袭") % [head, who]
 		_call_button.visible = false
 
 

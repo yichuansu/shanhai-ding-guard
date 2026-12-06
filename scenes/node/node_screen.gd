@@ -24,13 +24,14 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
-	UiFrame.center(root, 80, 40)
-	root.add_theme_constant_override("separation", 22)
+	# 手机上画布只有 720 高：边距、间距收紧，把高度留给中间可滚动的内容
+	UiFrame.center(root, 48, 16)
+	root.add_theme_constant_override("separation", 12)
 	add_child(root)
 	_header = _label(24, MUTED)
 	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_header)
-	_title = _label(44, INK)
+	_title = _label(36, INK)
 	root.add_child(_title)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -40,8 +41,10 @@ func _ready() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 18)
 	scroll.add_child(_body)
-	_message = _label(26, ACCENT)
+	_message = _label(24, ACCENT)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 没有消息时不占位置
+	_message.visible = false
 	root.add_child(_message)
 	_footer = HBoxContainer.new()
 	_footer.add_theme_constant_override("separation", 16)
@@ -112,7 +115,7 @@ func _on_learn(accept: bool) -> void:
 
 func _after_learn(text: String) -> void:
 	if text != "":
-		_message.text = text
+		_set_message(text)
 		Game.last_report = text if Game.last_report == "" else Game.last_report + "；" + text
 	Game.save()
 	_mode = Game.node_mode()
@@ -287,7 +290,7 @@ func _build_rest() -> void:
 
 func _ask_release(action: Callable) -> void:
 	_pending_release = action
-	_message.text = RunRules.ROSTER_FULL
+	_set_message(RunRules.ROSTER_FULL)
 	_refresh()
 
 
@@ -300,7 +303,7 @@ func _build_release_picker() -> void:
 		row.add_child(_card("%s\n%s · %s%s" % [_beast_label(b), Elements.DISPLAY[def.element], _role(def), "" if learn == "" else "\n" + learn], _on_release_picked.bind(b.uid)))
 	_footer.add_child(_button("取消", func() -> void:
 		_pending_release = Callable()
-		_message.text = ""
+		_set_message("")
 		_refresh(), 200))
 
 
@@ -319,7 +322,7 @@ func _on_release_picked(uid: int) -> void:
 
 func _show(text: String) -> void:
 	if text != "":
-		_message.text = text
+		_set_message(text)
 	Game.last_report = text if text != "" else _event_result
 	Game.save()
 	_refresh()
@@ -384,7 +387,8 @@ func _row() -> HFlowContainer:
 func _card(text: String, callback: Callable, icon: Texture2D = null) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(400 if icon == null else 460, 230)
+	# 380 宽：16:9 和更宽的手机一行都能放三张
+	b.custom_minimum_size = Vector2(380, 230)
 	if icon != null:
 		# 图在上、文字在下：文字占满卡片宽度，触屏大字也不至于挤成窄条
 		b.icon = icon
@@ -417,3 +421,8 @@ func _clear(node: Node) -> void:
 	for child in node.get_children():
 		node.remove_child(child)
 		child.queue_free()
+
+
+func _set_message(text: String) -> void:
+	_message.text = text
+	_message.visible = text != ""

@@ -60,6 +60,8 @@ P1 / P2 玩法、图鉴、青州、守鼎人平衡与解锁、鼎劫、美术流
   - `xcrun devicectl device install app --device <UDID> dd/Build/Products/Debug-iphoneos/shanhai.app && xcrun devicectl device process launch --device <UDID> com.shanhai.dingguard`
 - 推送用 `yichuansu` 账号：本仓库的 remote 带用户名、凭证走 `gh auth git-credential`（本机同时登录了两个 gh 账号）。
 - 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：触屏上整个界面放大 1.5 倍（根窗口 `content_scale_factor`，相当于 1280×720 级别画布，20:9 手机上视口约 1600×720），所以界面要按 720 高能放下来排版、元素贴边用锚点而不是写死 1920×1080 坐标；内容放在居中、最宽 1920 的画幅里（新界面根节点用 `UiFrame.center`）；战场镜头按视口缩放（`_fit_camera`）。桌面用 `-- --touch-ui` 模拟，截图验证用 `--resolution 2400x1080`。
+- 屏幕尺寸：手机上画布高度总是 720，宽度随比例 1280（16:9）～1600（20:9），iPad 约 1280×960。**安全区**（圆角、灵动岛、底部横条）由 `UiFrame.safe_insets` 统一处理，用 `UiFrame.center` 的界面自动避开；iPhone 横屏左右各约 99、底部约 35 画布单位。桌面用 `-- --safe-area=左,上,右,下`（物理像素）模拟，常用组合：iPhone 15 Plus `--resolution 2796x1290 -- --touch-ui --safe-area=177,0,177,63`、iPhone SE `1334x750`、安卓 20:9 `2400x1080`、iPad `2732x2048 … --safe-area=0,0,0,40`。改界面后这几种都截图看一遍。
+- 战斗界面有顶栏 / 侧栏两种排法，`_fit_camera` 按哪种战场更大自动选（宽屏手机一般侧栏）；镜头只框路线、鼎位、铜鼎的实际范围。
 
 ## 下一步
 
