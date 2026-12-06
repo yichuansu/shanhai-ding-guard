@@ -159,17 +159,7 @@ func after_battle() -> void:
 
 
 func battle_def_for_node(node_id: int) -> BattleDef:
-	var kind := BattleDef.Kind.NORMAL
-	match node_type(node_id):
-		MapNode.Type.ELITE:
-			kind = BattleDef.Kind.ELITE
-		MapNode.Type.BOSS:
-			kind = BattleDef.Kind.BOSS
-	var options := Content.lib.battles_of_kind(kind, run.region())
-	if options.is_empty():
-		options = Content.lib.battles_of_kind(kind)
-	var rng := RngStream.new(run.battle_seed(node_id))
-	return options[rng.next_int(0, options.size() - 1)]
+	return RunRules.battle_for_node(run, Content.lib, node_id)
 
 
 func make_battle_setup(node_id: int) -> BattleSetup:

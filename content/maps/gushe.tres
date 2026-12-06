@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_60lqd"]
+
+[resource]
+script = ExtResource("1_60lqd")
+id = &"gushe"
+title = "南姑射之山"
+classic = "东次二经"
+quote = "无草木，多水。"
+region = &"qingzhou"
+path_points = PackedVector2Array(60, 860, 400, 880, 640, 640, 480, 380, 740, 160, 1100, 240, 1180, 560, 1040, 860, 1350, 980, 1700, 860, 1680, 560, 1500, 300, 1800, 170, 2080, 300)
+slots = PackedVector2Array(300, 760, 680, 420, 940, 320, 1260, 720, 1480, 800, 1740, 400, 1520, 520, 1480, 240)
+lakes = Array[PackedVector2Array]([PackedVector2Array(130, 260, 330, 200, 380, 380, 200, 440), PackedVector2Array(1300, 1120, 1750, 1040, 1900, 1100, 1300, 1150), PackedVector2Array(1950, 560, 2150, 520, 2180, 760, 1960, 800)])
+woods = PackedVector3Array()
+peaks = PackedVector4Array()

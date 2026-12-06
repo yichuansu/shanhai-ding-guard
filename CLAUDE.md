@@ -24,7 +24,10 @@
 - `run/`：一局的状态与规则（`run_state.gd`、`run_rules.gd`、`learning.gd` 异兽习得）。`meta/`：跨局档案（图鉴、鼎劫、守鼎人解锁、战绩 `run_history.gd`、每日挑战 `daily.gd`）。
 - 存档 JSON，新字段一律 `d.get(key, 默认值)` 兼容旧档。
 - 界面主题在 `Game._ready` 运行时挂到根窗口（不写进工程设置，避免全新克隆首次导入时报错）。
-- 战场路径：数据里是控制点，`PathCurve.smooth`（Chaikin 4 轮）圆成曲线；`tools/art/make_backgrounds.py` 用同一算法画背景。改路线后要重新生成背景。
+- 战场地图：`content/maps/*.tres`（`BattleMapDef`，由生成脚本里的 `MAPS` 表生成），每张对应《山海经》里的一座山（篇目、山名、摘句、河湖海林山），按 2200×1080 设计，比 16:9 宽，铺满宽屏手机。战斗（`BattleDef`）只管波次，开打时 `RunRules.battle_for_node` 按种子从本州地图里抽一张、可能左右镜像（相邻几层不撞图）；Game 和 `simulate_runs` 共用它。冀州 4 张 + 首领众帝之台，青州 4 张 + 首领太山。
+- 战场路径：数据里是控制点，`PathCurve.smooth`（Chaikin 4 轮）圆成曲线；`tools/art/make_backgrounds.py` 用同一算法按地图逐张画背景（`art/backgrounds/maps/<id>.jpg`，四周 300/180 出血，镜像时游戏里翻转）。改路线后要重新生成背景（可只传地图 id）。
+- 加 / 改地图的难度基准：冀州路长约 5000–5800、7 个鼎位，青州约 3500–4500、8 个鼎位；鼎位离路 90–200、互相至少 200（`tests/test_maps.gd` 把关）。`simulate_runs` 末尾按地图打印场数、平均掉鼎、输的场数，难度集中在首领图。
+- **StringName 不能直接 `sort()`**：它按内部地址排，不同设备、不同启动结果不一样，会破坏同种子同结果。排序一律 `sort_custom` 按 `String` 比。
 
 ## 常用命令
 
@@ -33,7 +36,7 @@ godot --headless --path . --import                                  # 新增 cla
 godot --headless --path . -s tests/run_tests.gd                     # 全部测试（目前 118 个，必须全绿）
 godot --headless --path . --script res://tools/simulate_runs.gd     # 整局平衡模拟（3 守鼎人 × 20 局）
 godot --headless --path . --script res://tools/simulate_runs.gd -- --matrix
-python3 tools/art/make_backgrounds.py                               # 重新生成战场背景
+python3 tools/art/make_backgrounds.py [地图id…]                     # 重新生成战场背景（不带参数全部重画）
 ```
 
 - 截图验证：写一个临时的 `tools/_shot_tmp.gd`（SceneTree 脚本，autoload 在第一帧之后才可用，所以在 `_process` 的第 2 帧再设置数据、切场景），用 `godot --rendering-driver opengl3 --resolution 1920x1080 --path . -s tools/_shot_tmp.gd` 运行（Linux 无显示器时套 `xvfb-run -a`），**用完删掉**。
@@ -41,7 +44,7 @@ python3 tools/art/make_backgrounds.py                               # 重新生�
 
 ## 平衡基准（自动玩家，20 局 × 3 守鼎人）
 
-- 当前通关率约 28/60（铸鼎匠 ~10、巫祝 ~8、羿裔 ~10）。改动数值后跑模拟对比，保持在 25–30/60 左右。
+- 当前通关率约 25/60（铸鼎匠 7、巫祝 7、羿裔 11；修掉排序不确定后结果每次一样）。改动数值后跑模拟对比，保持在 25–30/60 左右。
 - 关键常量：`RunState.DIFFICULTY_PER_LAYER = 0.12`、`DIFFICULTY_PER_ACT = 0.12`；首领血量 相柳 14000、蜚 18000。
 - 异兽习得门槛：普通 2 次、精英 1 次（按模拟定，每局平均习得约 1.2 只）。
 
@@ -61,7 +64,7 @@ P1 / P2 玩法、图鉴、青州、守鼎人平衡与解锁、鼎劫、美术流
 - 推送用 `yichuansu` 账号：本仓库的 remote 带用户名、凭证走 `gh auth git-credential`（本机同时登录了两个 gh 账号）。
 - 宽屏 / 触屏适配见 `scenes/common/ui_frame.gd`：触屏上整个界面放大 1.5 倍（根窗口 `content_scale_factor`，相当于 1280×720 级别画布，20:9 手机上视口约 1600×720），所以界面要按 720 高能放下来排版、元素贴边用锚点而不是写死 1920×1080 坐标；内容放在居中、最宽 1920 的画幅里（新界面根节点用 `UiFrame.center`）；战场镜头按视口缩放（`_fit_camera`）。桌面用 `-- --touch-ui` 模拟，截图验证用 `--resolution 2400x1080`。
 - 屏幕尺寸：手机上画布高度总是 720，宽度随比例 1280（16:9）～1600（20:9），iPad 约 1280×960。**安全区**（圆角、灵动岛、底部横条）由 `UiFrame.safe_insets` 统一处理，用 `UiFrame.center` 的界面自动避开；iPhone 横屏左右各约 99、底部约 35 画布单位。桌面用 `-- --safe-area=左,上,右,下`（物理像素）模拟，常用组合：iPhone 15 Plus `--resolution 2796x1290 -- --touch-ui --safe-area=177,0,177,63`、iPhone SE `1334x750`、安卓 20:9 `2400x1080`、iPad `2732x2048 … --safe-area=0,0,0,40`。改界面后这几种都截图看一遍。
-- 战斗界面有顶栏 / 侧栏两种排法，`_fit_camera` 按哪种战场更大自动选（宽屏手机一般侧栏）；镜头只框路线、鼎位、铜鼎的实际范围。
+- 战斗界面：资源条左上、技能左下、暂停倍速和波次右上一列；小条横排（顶栏）或竖排（侧栏）两种，`_fit_camera` 各算一次取战场更大的。镜头把路线、鼎位、铜鼎铺满安全区，只避开这几块界面实际占的框（从大往小试缩放和平移），开场顶部有这座山的标题卡。
 
 ## 下一步
 

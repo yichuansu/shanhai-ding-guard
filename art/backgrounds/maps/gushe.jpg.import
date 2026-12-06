@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bh3rnli7y6ayw"
-path="res://.godot/imported/qingzhou.jpg-9540d56e5b92fd4b3db00cf2983aaf8b.ctex"
+uid="uid://cpdfb0qepuykh"
+path="res://.godot/imported/gushe.jpg-04b3e4453e3fdf584af717844779c34a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/backgrounds/qingzhou.jpg"
-dest_files=["res://.godot/imported/qingzhou.jpg-9540d56e5b92fd4b3db00cf2983aaf8b.ctex"]
+source_file="res://art/backgrounds/maps/gushe.jpg"
+dest_files=["res://.godot/imported/gushe.jpg-04b3e4453e3fdf584af717844779c34a.ctex"]
 
 [params]
 

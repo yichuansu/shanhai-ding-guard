@@ -12,6 +12,8 @@ const SEEDS := 20
 ## 诊断：进各州首领战时的铜鼎耐久、首领本体是否漏到鼎前。
 var _boss_entry: Dictionary = {}
 var _boss_leaks: Dictionary = {}
+## 各地图：[场数, 掉鼎合计, 输的场数]，看哪张图偏难偏易
+var _map_stats: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -51,6 +53,13 @@ func _initialize() -> void:
 		_boss_leaks.clear()
 		print("%s\t%d/%d\t%.1f\t%.1f\t%.1f\t%s\n    %s" % [(lib.keepers[kid] as KeeperDef).display_name, wins, SEEDS,
 			float(layers) / SEEDS, float(roster) / SEEDS, float(ding) / maxi(wins, 1), str(deaths), "；".join(diag)])
+	var ids := _map_stats.keys()
+	ids.sort()
+	var parts := PackedStringArray()
+	for id: String in ids:
+		var st: Array = _map_stats[id]
+		parts.append("%s %d 场掉鼎 %.2f 输 %d" % [id, st[0], float(st[1]) / st[0], st[2]])
+	print("各地图（全部守鼎人）：" + "；".join(parts))
 	quit()
 
 
@@ -129,14 +138,8 @@ func _learned(run: RunState) -> int:
 
 
 func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
-	var kind := BattleDef.Kind.NORMAL
-	match run.map.nodes[node_id].type:
-		MapNode.Type.ELITE:
-			kind = BattleDef.Kind.ELITE
-		MapNode.Type.BOSS:
-			kind = BattleDef.Kind.BOSS
-	var options := lib.battles_of_kind(kind, run.region())
-	var battle := options[RngStream.new(run.battle_seed(node_id)).next_int(0, options.size() - 1)]
+	var battle := RunRules.battle_for_node(run, lib, node_id)
+	var kind := battle.kind
 	var setup := run.make_battle_setup(lib, node_id)
 	var sim := BattleSim.create(battle, lib.beasts, lib.chart, setup)
 	var region := Regions.display(run.region())
@@ -153,6 +156,12 @@ func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
 			for ev in sim.events:
 				if ev["type"] == "leaked" and bool(ev["boss"]):
 					_boss_leaks[region] = int(_boss_leaks.get(region, 0)) + 1
+	var key := "%s%s" % [battle.map_id, "（首领）" if kind == BattleDef.Kind.BOSS else ""]
+	var st: Array = _map_stats.get(key, [0, 0, 0])
+	st[0] += 1
+	st[1] += setup.ding_hp - maxi(sim.ding_hp, 0)
+	st[2] += 0 if sim.outcome == BattleSim.Outcome.WON else 1
+	_map_stats[key] = st
 	return {"won": sim.outcome == BattleSim.Outcome.WON, "ding_hp": sim.ding_hp, "shells": sim.shells_earned,
 		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "kills": sim.kill_log,
 		"leaks": sim.leak_log, "boss_leaked": sim.boss_leaked(), "battle": String(battle.id)}

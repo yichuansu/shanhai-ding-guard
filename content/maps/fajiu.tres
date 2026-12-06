@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_m7xil"]
+
+[resource]
+script = ExtResource("1_m7xil")
+id = &"fajiu"
+title = "发鸠之山"
+classic = "北山经"
+quote = "其上多柘木……漳水出焉，东流注于河。"
+path_points = PackedVector2Array(300, 40, 360, 250, 1750, 250, 1960, 390, 1750, 530, 480, 530, 260, 670, 480, 810, 1950, 810)
+slots = PackedVector2Array(560, 360, 1280, 360, 1800, 620, 1140, 640, 600, 660, 860, 680, 1580, 700)
+rivers = Array[PackedVector2Array]([PackedVector2Array(-100, 1000, 700, 970, 1400, 1010, 2300, 960)])
+river_width = 70.0
+woods = PackedVector3Array(1950, 180, 140)
+peaks = PackedVector4Array()

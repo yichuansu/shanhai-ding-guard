@@ -237,6 +237,7 @@ func _build_hud(_def: BattleDef) -> void:
 	# 暂停、倍速（右上）
 	_ctl = BoxContainer.new()
 	_ctl.add_theme_constant_override("separation", 10)
+	_ctl.size_flags_horizontal = Control.SIZE_SHRINK_END
 	layer.add_child(_ctl)
 	_pause_button = _button("暂停", _toggle_pause)
 	_pause_button.custom_minimum_size = Vector2(90, 56)
@@ -317,6 +318,8 @@ func _build_hud(_def: BattleDef) -> void:
 	_detail_label.custom_minimum_size = Vector2(520, 0)
 	_detail_panel.add_child(_detail_label)
 
+	_build_title_card()
+
 	_result_panel = PanelContainer.new()
 	_result_panel.custom_minimum_size = Vector2(600, 240)
 	_result_panel.visible = false
@@ -332,6 +335,59 @@ func _build_hud(_def: BattleDef) -> void:
 	_result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_result_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_result_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+
+
+## 开场标题卡：这座山的篇目、山名和原文摘句，顶部居中，几秒后淡出；不挡点击。
+const TITLE_CARD_HOLD := 4.0
+const TITLE_CARD_FADE := 1.2
+
+
+var _title_card: Control
+
+
+## 放在顶部：左上资源条和右上一列之间放得下就放中间，放不下就放到它们下面。
+func _place_title_card() -> void:
+	if not is_instance_valid(_title_card):
+		return
+	var sz := _title_card.get_combined_minimum_size()
+	_title_card.size = sz
+	var left := _res_chip.position.x + _res_chip.size.x + HUD_MARGIN
+	var right := _right_col.position.x - HUD_MARGIN
+	if right - left >= sz.x:
+		_title_card.position = Vector2((left + right - sz.x) / 2.0, HUD_MARGIN)
+	else:
+		var below := maxf(_res_chip.position.y + _res_chip.size.y, _right_col.position.y + _right_col.size.y)
+		_title_card.position = Vector2((_hud.size.x - sz.x) / 2.0, below + HUD_MARGIN)
+
+
+func _build_title_card() -> void:
+	var m: BattleMapDef = Content.lib.maps.get(sim.battle.map_id)
+	if m == null:
+		return
+	var card := _chip()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(box)
+	var title := _label(30, Color("1c2421"))
+	title.text = m.display_name()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	if m.quote != "":
+		var quote := _label(20, Color("4a5650"))
+		quote.text = "「%s」" % m.quote
+		quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		quote.custom_minimum_size = Vector2(minf(640.0, 26.0 * m.quote.length()), 0)
+		box.add_child(quote)
+	_hud.add_child(card)
+	_title_card = card
+	_place_title_card.call_deferred()
+	var tw := card.create_tween()
+	tw.tween_interval(TITLE_CARD_HOLD)
+	tw.tween_property(card, "modulate:a", 0.0, TITLE_CARD_FADE)
+	tw.tween_callback(card.queue_free)
 
 
 ## 角落小条和弹出菜单用的紧凑底板：半透明宣纸 + 青铜细边，比主题面板省地方。
@@ -350,60 +406,146 @@ func _chip() -> PanelContainer:
 	return p
 
 
-## 镜头只框住战场实际用到的范围（路线、鼎位、铜鼎，四周留出敌人身高和铜鼎名字的位置），
-## 而不是整张 1920×1080 设计画面；再扣掉界面占的地方（安全区 + 顶栏或两侧栏）。
-## 顶栏、侧栏两种排法各算一次，取战场放得更大的那种：宽屏手机左右本来就有空，一般是侧栏；16:9、平板一般是顶栏。
-## 镜头中心夹在背景出血范围内，边缘不会露底。
-const FIT_PAD_SIDE := 90.0
-const FIT_PAD_TOP := 130.0
-const FIT_PAD_BOTTOM := 90.0
-const BG_RECT := Rect2(-300, -180, 2520, 1440)
+## 镜头尽量把战场放大：路线、鼎位、铜鼎（连同敌人身高、异兽和铜鼎名字的位置）铺满安全区，
+## 只避开界面元素实际占的那几块（四角的小条和按钮），而不是整条顶栏或整列侧栏都让出来。
+## 顶栏、侧栏两种排法各算一次，取战场放得更大的那种。
+## 每种排法从「整片安全区放得下」的最大倍数往下试，每档再试几种平移，第一个谁也不挡的就用。
+## 都不行时退回老办法：整条顶栏 / 整列侧栏都让出来（这样一定不挡）。
 const HUD_MARGIN := 10
-## 顶栏布局占的高度、侧栏布局每列的宽度（界面画布单位）
+## 顶栏布局占的高度、侧栏布局每列的宽度（界面画布单位），只在退回老办法时用
 const TOP_BAR := 72.0
 const RAIL_WIDTH := 196.0
+## 每样东西在世界里要占的框（相对它的坐标）：敌人画在路上方、异兽画在鼎位上方、铜鼎下面有名字
+const PATH_BOX := Rect2(-40, -100, 80, 140)
+const SLOT_BOX := Rect2(-70, -130, 140, 200)
+const DING_BOX := Rect2(-90, -110, 180, 230)
+## 界面元素四周再留一点空
+const OBSTACLE_PAD := 6.0
+const FIT_STEP := 0.96
+const FIT_MIN_RATIO := 0.6
 
 
 func _fit_camera() -> void:
 	var vp := get_viewport_rect().size
-	var safe := UiFrame.safe_insets(get_viewport())
-	var r := Rect2(sim.path.points[0], Vector2.ZERO)
-	for p in sim.path.points:
-		r = r.expand(p)
-	for p in sim.battle.slots:
-		r = r.expand(p)
-	r = r.grow_individual(FIT_PAD_SIDE, FIT_PAD_TOP, FIT_PAD_SIDE, FIT_PAD_BOTTOM)
-	var inner := Rect2(safe.x, safe.y, vp.x - safe.x - safe.z, vp.y - safe.y - safe.w)
-	var top_area := inner.grow_side(SIDE_TOP, -TOP_BAR)
-	var side_area := inner.grow_individual(-RAIL_WIDTH - HUD_MARGIN, 0, -RAIL_WIDTH - HUD_MARGIN, 0)
-	var z_top := minf(top_area.size.x / r.size.x, top_area.size.y / r.size.y)
-	var z_side := minf(side_area.size.x / r.size.x, side_area.size.y / r.size.y)
-	_side_layout = z_side > z_top
-	var area := side_area if _side_layout else top_area
-	var z := maxf(z_side, z_top)
-	z = maxf(z, maxf(vp.x / BG_RECT.size.x, vp.y / BG_RECT.size.y))
+	var hud := _hud_rect(vp)
+	var boxes := _content_boxes()
+	var bb := boxes[0]
+	for r in boxes:
+		bb = bb.merge(r)
+	var best := {}
+	var best_side := false
+	for side: bool in [false, true]:
+		_side_layout = side
+		_apply_layout()
+		var fit := _search_fit(boxes, bb, hud, _hud_obstacles(hud))
+		if fit.is_empty():
+			fit = _rail_fit(bb, hud, side)
+		if best.is_empty() or float(fit["z"]) > float(best["z"]) * 1.001:
+			best = fit
+			best_side = side
+	if _side_layout != best_side:
+		_side_layout = best_side
+		_apply_layout()
+	var bg := _bg_rect()
+	var z := maxf(float(best["z"]), maxf(vp.x / bg.size.x, vp.y / bg.size.y))
 	camera.zoom = Vector2(z, z)
-	# 让战场内容的中心落在可用区域的中心
-	var c := r.get_center() - (area.get_center() - vp / 2.0) / z
+	# 屏幕中心对应的世界坐标
+	var c: Vector2 = bb.position + (vp / 2.0 - (best["tl"] as Vector2)) / z
 	var half := vp / z / 2.0
 	camera.position = Vector2(
-		clampf(c.x, BG_RECT.position.x + half.x, BG_RECT.end.x - half.x),
-		clampf(c.y, BG_RECT.position.y + half.y, BG_RECT.end.y - half.y))
-	_apply_layout()
+		clampf(c.x, bg.position.x + half.x, bg.end.x - half.x),
+		clampf(c.y, bg.position.y + half.y, bg.end.y - half.y))
 
 
+## 背景铺满的世界范围（镜头不能看出它的边）
+func _bg_rect() -> Rect2:
+	var bg := BeastArt.map_background(sim.battle.map_id)
+	if bg != null:
+		return BeastArt.map_background_rect(bg)
+	return Rect2(-300, -180, 2520, 1440)
+
+
+## HUD 层在视口里的范围（就是安全区，宽屏时居中最宽 1920）
+func _hud_rect(vp: Vector2) -> Rect2:
+	return Rect2(Vector2(_hud.offset_left, _hud.offset_top),
+		vp + Vector2(_hud.offset_right - _hud.offset_left, _hud.offset_bottom - _hud.offset_top))
+
+
+func _content_boxes() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var pts := sim.path.points
+	var last := pts[0]
+	out.append(Rect2(last + PATH_BOX.position, PATH_BOX.size))
+	for p in pts:
+		if p.distance_to(last) >= 50.0:
+			out.append(Rect2(p + PATH_BOX.position, PATH_BOX.size))
+			last = p
+	for sp in sim.battle.slots:
+		out.append(Rect2(sp + SLOT_BOX.position, SLOT_BOX.size))
+	var ding := pts[pts.size() - 1]
+	out.append(Rect2(ding + DING_BOX.position, DING_BOX.size))
+	return out
+
+
+## 当前排法下各个界面元素在视口里占的框。控件刚换过父节点、还没排版，所以按最小尺寸和锚定的角自己算。
+func _hud_obstacles(hud: Rect2) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var m := Vector2(HUD_MARGIN, HUD_MARGIN)
+	var add := func(c: Control, corner: Vector2) -> void:
+		if c == null or not c.visible:
+			return
+		var sz := c.get_combined_minimum_size()
+		# corner：(0,0) 左上、(1,0) 右上、(0.5,0) 顶部居中、(0,1) 左下
+		var pos := hud.position + Vector2(
+			m.x if corner.x == 0.0 else (hud.size.x - m.x - sz.x if corner.x == 1.0 else (hud.size.x - sz.x) / 2.0),
+			m.y if corner.y == 0.0 else hud.size.y - m.y - sz.y)
+		out.append(Rect2(pos, sz).grow(OBSTACLE_PAD))
+	add.call(_res_chip, Vector2(0, 0))
+	if _skill_button != null:
+		add.call(_skill_button, Vector2(0, 1))
+	add.call(_right_col, Vector2(1, 0))
+	return out
+
+
+func _search_fit(boxes: Array[Rect2], bb: Rect2, hud: Rect2, obstacles: Array[Rect2]) -> Dictionary:
+	var z_max := minf(hud.size.x / bb.size.x, hud.size.y / bb.size.y)
+	var fracs: Array[float] = [0.5, 0.25, 0.75, 0.0, 1.0]
+	var z := z_max
+	while z >= z_max * FIT_MIN_RATIO:
+		var slack := hud.size - bb.size * z
+		for fy in fracs:
+			for fx in fracs:
+				var tl := hud.position + Vector2(slack.x * fx, slack.y * fy)
+				if _fits(boxes, bb, z, tl, obstacles):
+					return {"z": z, "tl": tl}
+		z *= FIT_STEP
+	return {}
+
+
+func _fits(boxes: Array[Rect2], bb: Rect2, z: float, tl: Vector2, obstacles: Array[Rect2]) -> bool:
+	for r in boxes:
+		var sr := Rect2((r.position - bb.position) * z + tl, r.size * z)
+		for o in obstacles:
+			if sr.intersects(o):
+				return false
+	return true
+
+
+## 退回老办法：整条顶栏或整列侧栏都让出来，内容居中放在剩下的区域里。
+func _rail_fit(bb: Rect2, hud: Rect2, side: bool) -> Dictionary:
+	var area := hud.grow_individual(-RAIL_WIDTH - HUD_MARGIN, 0, -RAIL_WIDTH - HUD_MARGIN, 0) if side \
+		else hud.grow_side(SIDE_TOP, -TOP_BAR)
+	var z := minf(area.size.x / bb.size.x, area.size.y / bb.size.y)
+	return {"z": z, "tl": area.get_center() - bb.size * z / 2.0}
+
+
+## 暂停 / 倍速和波次条两种排法都在右上一列；顶栏、侧栏只差在小条是横着排（矮而宽）还是竖着排（窄而高）。
 func _apply_layout() -> void:
 	var side := _side_layout
 	var rail := Vector2(RAIL_WIDTH, 0) if side else Vector2.ZERO
-	_reparent_to(_ctl, _right_col if side else _hud)
-	_reparent_to(_wave_chip, _right_col if side else _hud)
-	if side:
-		_right_col.move_child(_ctl, 0)
-	else:
-		_ctl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
-		_ctl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_wave_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
-		_wave_chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_reparent_to(_ctl, _right_col)
+	_reparent_to(_wave_chip, _right_col)
+	_right_col.move_child(_ctl, 0)
 	_wave_box.vertical = side
 	_ctl.alignment = BoxContainer.ALIGNMENT_END
 	_res_chip.custom_minimum_size = rail
@@ -415,10 +557,21 @@ func _apply_layout() -> void:
 		_skill_button.custom_minimum_size = Vector2(RAIL_WIDTH, 84) if side else Vector2(240, 64)
 		_skill_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
 		_skill_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_res_chip.reset_size()
-	_wave_chip.reset_size()
+	# 先按新排法刷新文字（横排、竖排行数不同），再把小条缩回最小尺寸，免得留着另一种排法时的大小
 	if sim != null:
 		_refresh_hud()
+	_shrink_hud()
+	_shrink_hud.call_deferred()
+	_place_title_card.call_deferred()
+
+
+func _shrink_hud() -> void:
+	for c: Control in [_res_chip, _wave_chip, _ctl, _right_col, _skill_button, _formation_chip]:
+		if c != null:
+			c.reset_size()
+	# 右上一列、右下五行阵是从右边往左长的：缩小后重新贴回右边
+	_right_col.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
+	_formation_chip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, HUD_MARGIN)
 
 
 func _reparent_to(c: Control, parent: Control) -> void:

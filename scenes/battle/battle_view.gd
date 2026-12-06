@@ -238,11 +238,15 @@ func _draw() -> void:
 		return
 	var a := clock.alpha() if clock != null else 1.0
 	var now := float(sim.tick) + a
-	var bg := BeastArt.background_texture(sim.battle.region)
-	draw_rect(Rect2(Vector2(-600, -400), Vector2(3120, 1880)), PAPER)
+	var bg := BeastArt.map_background(sim.battle.map_id)
+	draw_rect(Rect2(Vector2(-1200, -800), Vector2(4800, 2700)), PAPER)
 	if bg != null:
-		# 背景自带路面和鼎位石台
-		draw_texture_rect(bg, Rect2(Vector2(-300, -180), Vector2(2520, 1440)), false)
+		# 背景自带路面和鼎位石台；镜像的地图绕地图中线左右翻转
+		var rect := BeastArt.map_background_rect(bg)
+		if sim.battle.mirrored:
+			draw_set_transform(Vector2(rect.size.x - 2.0 * BeastArt.MAP_BLEED.x, 0), 0.0, Vector2(-1, 1))
+		draw_texture_rect(bg, rect, false)
+		draw_set_transform(Vector2.ZERO)
 	else:
 		draw_polyline(sim.path.points, PATH_COLOR, 56.0, true)
 	_draw_ding()
@@ -287,7 +291,7 @@ func _draw_ding() -> void:
 
 
 func _draw_slots() -> void:
-	var has_bg := BeastArt.background_texture(sim.battle.region) != null
+	var has_bg := BeastArt.map_background(sim.battle.map_id) != null
 	for i in sim.battle.slots.size():
 		var pos := sim.battle.slots[i]
 		var free := not sim.towers.has(i)

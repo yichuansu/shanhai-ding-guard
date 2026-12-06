@@ -26,6 +26,47 @@ const ROSTER_FULL := "阵容已满，先选一只放生。"
 ##           "kills": {uid: {敌方 id: 次数}}（可省略，见 Learning）,
 ##           "leaks": {敌方 id: 鼎耐久损失}, "boss_leaked": bool, "battle": 战场 id（可省略，战绩分析死因用）}
 ## 返回结算文字。胜利且不是首领战时生成 pending_reward。
+## 这个节点的战斗：按节点类型和所在州抽一场战斗（波次），再套上一张本州的地图（路线、鼎位、背景）。
+## 地图按「种子 + 州」洗一次牌、按层取，所以相邻几层的战斗不会撞同一张图；每个节点再按种子决定是否左右镜像。
+## Game 和整局模拟共用，同种子同结果。
+static func battle_for_node(run: RunState, lib: ContentLibrary, node_id: int) -> BattleDef:
+	var kind := BattleDef.Kind.NORMAL
+	match run.map.nodes[node_id].type:
+		MapNode.Type.ELITE:
+			kind = BattleDef.Kind.ELITE
+		MapNode.Type.BOSS:
+			kind = BattleDef.Kind.BOSS
+	var options := lib.battles_of_kind(kind, run.region())
+	if options.is_empty():
+		options = lib.battles_of_kind(kind)
+	var seed_value := run.battle_seed(node_id)
+	var battle: BattleDef = options[RngStream.new(seed_value).next_int(0, options.size() - 1)]
+	var maps := lib.maps_for(run.region(), kind == BattleDef.Kind.BOSS)
+	if maps.is_empty():
+		return battle
+	var order := RngStream.new(RngStream.derive_seed(run.seed_value, "maps:%d" % run.act))
+	order.shuffle(maps)
+	var m: BattleMapDef = maps[run.map.nodes[node_id].layer % maps.size()]
+	return apply_map(battle, m, RngStream.new(RngStream.derive_seed(seed_value, "mirror")).chance(0.5))
+
+
+## 战斗的副本，路线和鼎位换成地图上的（mirrored 时左右翻转）。
+static func apply_map(battle: BattleDef, m: BattleMapDef, mirrored: bool) -> BattleDef:
+	var b := battle.duplicate() as BattleDef
+	b.map_id = m.id
+	b.mirrored = mirrored
+	b.path_points = _mirror(m.path_points, m.size.x) if mirrored else m.path_points
+	b.slots = _mirror(m.slots, m.size.x) if mirrored else m.slots
+	return b
+
+
+static func _mirror(pts: PackedVector2Array, width: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(Vector2(width - p.x, p.y))
+	return out
+
+
 static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int, summary: Dictionary, unlocked: Array[StringName]) -> PackedStringArray:
 	var lines := PackedStringArray()
 	run.ding_hp = clampi(int(summary.get("ding_hp", run.ding_hp)), 0, run.ding_max)

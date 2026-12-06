@@ -7,6 +7,7 @@ const DEFAULT_ROOT := "res://content"
 var beasts: Dictionary = {}
 var relics: Dictionary = {}
 var battles: Dictionary = {}
+var maps: Dictionary = {}
 var keepers: Dictionary = {}
 var fusions: Dictionary = {}
 var events: Dictionary = {}
@@ -21,6 +22,7 @@ static func load_from(root: String = DEFAULT_ROOT) -> ContentLibrary:
 	lib._load_dir(root + "/beasts", lib.beasts)
 	lib._load_dir(root + "/relics", lib.relics)
 	lib._load_dir(root + "/battles", lib.battles)
+	lib._load_dir(root + "/maps", lib.maps)
 	lib._load_dir(root + "/keepers", lib.keepers)
 	lib._load_dir(root + "/fusions", lib.fusions)
 	lib._load_dir(root + "/events", lib.events)
@@ -39,11 +41,25 @@ static func load_from(root: String = DEFAULT_ROOT) -> ContentLibrary:
 func battles_of_kind(kind: BattleDef.Kind, region: StringName = &"") -> Array[BattleDef]:
 	var out: Array[BattleDef] = []
 	var ids := battles.keys()
-	ids.sort()
+	# StringName 的 sort() 按内部地址排，不同设备、不同启动顺序会不一样，必须按文字排
+	ids.sort_custom(func(x: StringName, y: StringName) -> bool: return String(x) < String(y))
 	for id: StringName in ids:
 		var b: BattleDef = battles[id]
 		if b.kind == kind and (region == &"" or b.region == region):
 			out.append(b)
+	return out
+
+
+## 某州的战场地图，按 id 排序；boss 为真时只要首领地图，否则只要普通地图。
+func maps_for(region: StringName, boss: bool) -> Array[BattleMapDef]:
+	var out: Array[BattleMapDef] = []
+	var ids := maps.keys()
+	# StringName 的 sort() 按内部地址排，不同设备、不同启动顺序会不一样，必须按文字排
+	ids.sort_custom(func(x: StringName, y: StringName) -> bool: return String(x) < String(y))
+	for id: StringName in ids:
+		var m: BattleMapDef = maps[id]
+		if m.region == region and m.boss == boss:
+			out.append(m)
 	return out
 
 

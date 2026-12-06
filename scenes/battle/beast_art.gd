@@ -25,9 +25,19 @@ static func prop_texture(prop: String) -> Texture2D:
 	return _load("res://art/props/%s.png" % prop)
 
 
-## 战场背景：res://art/backgrounds/<州>.jpg，2520×1440，中间 1920×1080 是设计画面。
-static func background_texture(region: StringName) -> Texture2D:
-	return _load("res://art/backgrounds/%s.jpg" % region)
+## 战场背景：res://art/backgrounds/maps/<地图>.jpg，四周比地图各多 MAP_BLEED 的出血。
+const MAP_BLEED := Vector2(300, 180)
+
+
+static func map_background(map_id: StringName) -> Texture2D:
+	if map_id == &"":
+		return null
+	return _load("res://art/backgrounds/maps/%s.jpg" % map_id)
+
+
+## 背景图在世界坐标里铺的范围（不论是否镜像都一样：镜像是绕地图中线翻转）。
+static func map_background_rect(tex: Texture2D) -> Rect2:
+	return Rect2(-MAP_BLEED, tex.get_size())
 
 
 static func paper_texture() -> Texture2D:

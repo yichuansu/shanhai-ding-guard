@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_nltmr"]
+
+[resource]
+script = ExtResource("1_nltmr")
+id = &"taishan"
+title = "太山"
+classic = "东次四经"
+quote = "有兽焉……其名曰蜚，行水则竭，行草则死，见则天下大疫。钩水出焉。"
+region = &"qingzhou"
+boss = true
+path_points = PackedVector2Array(2150, 260, 1700, 220, 1150, 240, 800, 380, 1000, 600, 1450, 620, 1600, 820, 1200, 960, 700, 920, 420, 760, 380, 500, 520, 300)
+slots = PackedVector2Array(1800, 340, 1400, 380, 1000, 420, 1060, 700, 1400, 760, 860, 820, 640, 740, 520, 540)
+rivers = Array[PackedVector2Array]([PackedVector2Array(2300, 1100, 2000, 900, 1900, 650, 2050, 450, 2300, 420)])
+river_width = 55.0
+dry = true
+woods = PackedVector3Array()
+peaks = PackedVector4Array()

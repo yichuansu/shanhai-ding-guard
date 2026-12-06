@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://vxn60kpdxjtf"
-path="res://.godot/imported/jizhou.jpg-1ca5d49f929bd6f169467e5c1bda8d57.ctex"
+uid="uid://bq8r6iaemhfbq"
+path="res://.godot/imported/fajiu.jpg-d78737b0debf94cff60f7479ca8b76f9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/backgrounds/jizhou.jpg"
-dest_files=["res://.godot/imported/jizhou.jpg-1ca5d49f929bd6f169467e5c1bda8d57.ctex"]
+source_file="res://art/backgrounds/maps/fajiu.jpg"
+dest_files=["res://.godot/imported/fajiu.jpg-d78737b0debf94cff60f7479ca8b76f9.ctex"]
 
 [params]
 

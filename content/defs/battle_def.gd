@@ -18,3 +18,7 @@ enum Kind { NORMAL, ELITE, BOSS }
 ## 每隔多少 tick 自然回 1 点灵气。
 @export var spirit_income_interval_ticks: int = 10
 @export var waves: Array[WaveDef] = []
+## 开打时套用的地图（BattleMapDef.id）与是否左右镜像；为空表示直接用上面的 path_points / slots。
+## 由 RunRules.battle_for_node 在副本上设置，.tres 里不存。
+var map_id: StringName = &""
+var mirrored := false

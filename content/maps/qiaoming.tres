@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_04ak7"]
+
+[resource]
+script = ExtResource("1_04ak7")
+id = &"qiaoming"
+title = "谯明之山"
+classic = "北山经"
+quote = "谯水出焉，西流注于河。"
+path_points = PackedVector2Array(330, 40, 330, 820, 480, 940, 630, 820, 630, 260, 780, 140, 930, 260, 930, 820, 1080, 940, 1230, 820, 1230, 260, 1380, 140, 1530, 260, 1530, 820, 1680, 940, 1830, 820, 1830, 400)
+slots = PackedVector2Array(440, 380, 500, 760, 780, 280, 1060, 760, 1080, 480, 1420, 480, 1700, 780)
+rivers = Array[PackedVector2Array]([PackedVector2Array(2300, 600, 1500, 560, 800, 610, -100, 560)])
+woods = PackedVector3Array()
+peaks = PackedVector4Array()

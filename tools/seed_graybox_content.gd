@@ -5,22 +5,91 @@ extends SceneTree
 
 const OUT := "res://content"
 
-## 冀州 01 的航点，原单位是 16×9 高度单位（左下原点），这里换算成 1920×1080 设计像素（左上原点）。
-const JIZHOU_WAYPOINTS := [
-	[1.470, 0.870], [1.240, 0.820], [0.980, 0.860], [0.700, 0.790], [0.480, 0.800],
-	[0.390, 0.700], [0.400, 0.600], [0.600, 0.550], [0.880, 0.610], [1.160, 0.570],
-	[1.420, 0.580], [1.520, 0.480], [1.360, 0.380], [1.060, 0.400], [0.740, 0.340],
-	[0.440, 0.390], [0.270, 0.300], [0.330, 0.170], [0.660, 0.190], [1.000, 0.140],
-	[1.300, 0.200], [1.530, 0.230],
-]
-const JIZHOU_SLOTS := [
-	Vector2(713, 335), Vector2(929, 324), Vector2(1188, 324), Vector2(670, 594),
-	Vector2(1404, 562), Vector2(1220, 756), Vector2(562, 778),
+## 战场地图：每张对应《山海经》里的一座山。路线、鼎位按 2200×1080 设计（比 16:9 宽，铺满宽屏手机）；
+## 河、湖、海、林、山只用于画背景（tools/art/make_backgrounds.py 读生成的 .tres）。
+## 难度基准：冀州路长约 5000–5800、7 个鼎位；青州路长约 3500–4500、8 个鼎位。改路线后跑 simulate_runs 对比通关率。
+const MAPS := [
+	{
+		"id": &"fajiu", "title": "发鸠之山", "region": &"jizhou", "boss": false,
+		"classic": "北山经", "quote": "其上多柘木……漳水出焉，东流注于河。",
+		"path": [Vector2(300, 40), Vector2(360, 250), Vector2(1750, 250), Vector2(1960, 390), Vector2(1750, 530), Vector2(480, 530), Vector2(260, 670), Vector2(480, 810), Vector2(1950, 810)],
+		"slots": [Vector2(560, 360), Vector2(1280, 360), Vector2(1800, 620), Vector2(1140, 640), Vector2(600, 660), Vector2(860, 680), Vector2(1580, 700)],
+		"rivers": [[Vector2(-100, 1000), Vector2(700, 970), Vector2(1400, 1010), Vector2(2300, 960)]],
+		"river_width": 70.0, "dry": false,
+		"woods": [Vector3(1950, 180, 140)],
+	},
+	{
+		"id": &"taihang", "title": "太行之山", "region": &"jizhou", "boss": false,
+		"classic": "北次三经", "quote": "北次三经之首，曰太行之山。其首曰归山，其上有金玉，其下有碧。",
+		"path": [Vector2(1100, 40), Vector2(1100, 140), Vector2(400, 190), Vector2(220, 540), Vector2(400, 890), Vector2(1100, 940), Vector2(1800, 890), Vector2(1980, 540), Vector2(1800, 260), Vector2(1250, 300), Vector2(700, 360), Vector2(560, 540), Vector2(700, 700), Vector2(1100, 730), Vector2(1430, 640), Vector2(1460, 520)],
+		"slots": [Vector2(580, 300), Vector2(420, 640), Vector2(1460, 780), Vector2(1740, 700), Vector2(1240, 460), Vector2(780, 480), Vector2(1020, 560)],
+		"peaks": [Vector4(1050, 520, 300, 160)],
+	},
+	{
+		"id": &"qiaoming", "title": "谯明之山", "region": &"jizhou", "boss": false,
+		"classic": "北山经", "quote": "谯水出焉，西流注于河。",
+		"path": [Vector2(330, 40), Vector2(330, 820), Vector2(480, 940), Vector2(630, 820), Vector2(630, 260), Vector2(780, 140), Vector2(930, 260), Vector2(930, 820), Vector2(1080, 940), Vector2(1230, 820), Vector2(1230, 260), Vector2(1380, 140), Vector2(1530, 260), Vector2(1530, 820), Vector2(1680, 940), Vector2(1830, 820), Vector2(1830, 400)],
+		"slots": [Vector2(440, 380), Vector2(500, 760), Vector2(780, 280), Vector2(1060, 760), Vector2(1080, 480), Vector2(1420, 480), Vector2(1700, 780)],
+		"rivers": [[Vector2(2300, 600), Vector2(1500, 560), Vector2(800, 610), Vector2(-100, 560)]],
+		"river_width": 60.0, "dry": false,
+	},
+	{
+		"id": &"jingshan", "title": "景山", "region": &"jizhou", "boss": false,
+		"classic": "北次三经", "quote": "南望盐贩之泽，北望少泽。",
+		"path": [Vector2(60, 300), Vector2(500, 220), Vector2(1000, 300), Vector2(1500, 220), Vector2(1950, 330), Vector2(2000, 620), Vector2(1750, 900), Vector2(1100, 960), Vector2(500, 900), Vector2(280, 700), Vector2(450, 520), Vector2(900, 560), Vector2(1200, 480)],
+		"slots": [Vector2(500, 380), Vector2(1140, 380), Vector2(1800, 480), Vector2(1720, 720), Vector2(600, 740), Vector2(280, 480), Vector2(840, 440)],
+		"lakes": [[Vector2(800, 640), Vector2(1100, 620), Vector2(1550, 660), Vector2(1750, 740), Vector2(1500, 830), Vector2(1000, 840), Vector2(750, 760)]],
+	},
+	{
+		"id": &"zhongdi", "title": "众帝之台", "region": &"jizhou", "boss": true,
+		"classic": "海外北经", "quote": "禹杀相柳，其血腥，不可以树五谷种。禹厥之，三仞三沮，乃以为众帝之台。",
+		"path": [Vector2(2150, 200), Vector2(1700, 160), Vector2(500, 180), Vector2(250, 360), Vector2(400, 540), Vector2(1700, 540), Vector2(1950, 720), Vector2(1700, 900), Vector2(500, 900), Vector2(280, 780), Vector2(500, 720)],
+		"slots": [Vector2(1500, 320), Vector2(900, 340), Vector2(520, 400), Vector2(1040, 700), Vector2(1660, 720), Vector2(1320, 740), Vector2(640, 740)],
+	},
+	{
+		"id": &"beihao", "title": "北号之山", "region": &"qingzhou", "boss": false,
+		"classic": "东次四经", "quote": "东次四经之首，曰北号之山，临于北海。",
+		"path": [Vector2(520, 320), Vector2(700, 340), Vector2(1100, 280), Vector2(1500, 340), Vector2(1900, 420), Vector2(1800, 640), Vector2(1300, 600), Vector2(800, 680), Vector2(450, 800), Vector2(800, 940), Vector2(1400, 920), Vector2(1720, 950)],
+		"slots": [Vector2(800, 460), Vector2(1300, 200), Vector2(1700, 740), Vector2(1460, 720), Vector2(1040, 520), Vector2(620, 620), Vector2(600, 980), Vector2(1240, 820)],
+		"seas": [[Vector2(-300, -200), Vector2(2500, -200), Vector2(2500, 180), Vector2(1700, 230), Vector2(1100, 170), Vector2(500, 220), Vector2(-300, 200)]],
+	},
+	{
+		"id": &"taishan_e", "title": "泰山", "region": &"qingzhou", "boss": false,
+		"classic": "东山经", "quote": "其上多玉，其下多金……环水出焉，东流注于江。",
+		"path": [Vector2(260, 540), Vector2(450, 490), Vector2(680, 280), Vector2(1150, 190), Vector2(1650, 260), Vector2(1870, 540), Vector2(1680, 830), Vector2(1150, 910), Vector2(700, 800), Vector2(600, 580), Vector2(850, 420), Vector2(1200, 430)],
+		"slots": [Vector2(500, 600), Vector2(1380, 340), Vector2(1640, 500), Vector2(1560, 720), Vector2(1320, 760), Vector2(1080, 760), Vector2(760, 660), Vector2(960, 540)],
+		"rivers": [[Vector2(2300, 200), Vector2(2060, 300), Vector2(2080, 800), Vector2(1700, 1010), Vector2(900, 1030), Vector2(300, 920), Vector2(-100, 960)]],
+		"river_width": 60.0, "dry": false,
+	},
+	{
+		"id": &"zitong", "title": "子桐之山", "region": &"qingzhou", "boss": false,
+		"classic": "东次四经", "quote": "子桐之水出焉，而西流注于余如之泽。",
+		"path": [Vector2(2150, 620), Vector2(1850, 700), Vector2(1600, 560), Vector2(1700, 330), Vector2(1400, 160), Vector2(1050, 260), Vector2(950, 540), Vector2(1150, 780), Vector2(950, 960), Vector2(600, 900), Vector2(560, 640), Vector2(800, 420), Vector2(560, 260), Vector2(300, 360)],
+		"slots": [Vector2(1880, 520), Vector2(1500, 400), Vector2(1280, 320), Vector2(880, 420), Vector2(940, 780), Vector2(700, 780), Vector2(620, 440), Vector2(420, 200)],
+		"lakes": [[Vector2(20, 560), Vector2(220, 520), Vector2(280, 760), Vector2(220, 960), Vector2(20, 1000)]],
+		"rivers": [[Vector2(1700, 1100), Vector2(1400, 1010), Vector2(1100, 1060), Vector2(600, 1040), Vector2(300, 960), Vector2(160, 800)]],
+		"river_width": 55.0, "dry": false,
+	},
+	{
+		"id": &"gushe", "title": "南姑射之山", "region": &"qingzhou", "boss": false,
+		"classic": "东次二经", "quote": "无草木，多水。",
+		"path": [Vector2(60, 860), Vector2(400, 880), Vector2(640, 640), Vector2(480, 380), Vector2(740, 160), Vector2(1100, 240), Vector2(1180, 560), Vector2(1040, 860), Vector2(1350, 980), Vector2(1700, 860), Vector2(1680, 560), Vector2(1500, 300), Vector2(1800, 170), Vector2(2080, 300)],
+		"slots": [Vector2(300, 760), Vector2(680, 420), Vector2(940, 320), Vector2(1260, 720), Vector2(1480, 800), Vector2(1740, 400), Vector2(1520, 520), Vector2(1480, 240)],
+		"lakes": [[Vector2(130, 260), Vector2(330, 200), Vector2(380, 380), Vector2(200, 440)], [Vector2(1300, 1120), Vector2(1750, 1040), Vector2(1900, 1100), Vector2(1300, 1150)], [Vector2(1950, 560), Vector2(2150, 520), Vector2(2180, 760), Vector2(1960, 800)]],
+	},
+	{
+		"id": &"taishan", "title": "太山", "region": &"qingzhou", "boss": true,
+		"classic": "东次四经", "quote": "有兽焉……其名曰蜚，行水则竭，行草则死，见则天下大疫。钩水出焉。",
+		"path": [Vector2(2150, 260), Vector2(1700, 220), Vector2(1150, 240), Vector2(800, 380), Vector2(1000, 600), Vector2(1450, 620), Vector2(1600, 820), Vector2(1200, 960), Vector2(700, 920), Vector2(420, 760), Vector2(380, 500), Vector2(520, 300)],
+		"slots": [Vector2(1800, 340), Vector2(1400, 380), Vector2(1000, 420), Vector2(1060, 700), Vector2(1400, 760), Vector2(860, 820), Vector2(640, 740), Vector2(520, 540)],
+		"rivers": [[Vector2(2300, 1100), Vector2(2000, 900), Vector2(1900, 650), Vector2(2050, 450), Vector2(2300, 420)]],
+		"river_width": 55.0, "dry": true,
+	},
 ]
 
 
 func _initialize() -> void:
-	for dir in ["beasts", "relics", "battles", "keepers", "formations", "fusions", "events"]:
+	for dir in ["beasts", "relics", "battles", "maps", "keepers", "formations", "fusions", "events"]:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("%s/%s" % [OUT, dir]))
 	_save(ElementChart.new(), "element_chart.tres")
 	var all_beasts := _beasts()
@@ -32,6 +101,8 @@ func _initialize() -> void:
 		_save(b, "beasts/%s.tres" % b.id)
 	for r in _relics():
 		_save(r, "relics/%s.tres" % r.id)
+	for m in _maps():
+		_save(m, "maps/%s.tres" % m.id)
 	for battle in _battles():
 		_save(battle, "battles/%s.tres" % battle.id)
 	for k in _keepers():
@@ -509,42 +580,53 @@ func _wave(gap: int, spawns: Array[SpawnEntry]) -> WaveDef:
 
 
 func _battle(id: StringName, name: String, kind: BattleDef.Kind, waves: Array[WaveDef]) -> BattleDef:
+	return _region_battle(id, name, kind, waves, &"jizhou")
+
+
+## 战场 .tres 里存一条默认路线（本州第一张地图，首领战用首领地图），实际开打时再按种子换图。
+func _region_battle(id: StringName, name: String, kind: BattleDef.Kind, waves: Array[WaveDef], region: StringName) -> BattleDef:
 	var b := BattleDef.new()
 	b.id = id
 	b.display_name = name
 	b.kind = kind
-	var pts := PackedVector2Array()
-	for p: Array in JIZHOU_WAYPOINTS:
-		pts.append(Vector2(roundf(p[0] * 1080.0), roundf((1.0 - p[1]) * 1080.0)))
-	b.path_points = pts
-	b.slots = PackedVector2Array(JIZHOU_SLOTS)
+	b.region = region
+	for m: Dictionary in MAPS:
+		if m["region"] == region and m["boss"] == (kind == BattleDef.Kind.BOSS):
+			b.path_points = PackedVector2Array(m["path"])
+			b.slots = PackedVector2Array(m["slots"])
+			break
 	b.waves = waves
 	return b
 
 
-## 青州的海岸路线：从西边上岸，在礁石间折返，最后到东南角的鼎。
-const QINGZHOU_PATH := [
-	Vector2(60, 600), Vector2(380, 560), Vector2(520, 360), Vector2(840, 300), Vector2(1000, 470),
-	Vector2(860, 650), Vector2(560, 700), Vector2(430, 860), Vector2(800, 880), Vector2(1180, 820),
-	Vector2(1300, 600), Vector2(1180, 420), Vector2(1340, 260), Vector2(1640, 300), Vector2(1760, 520),
-	Vector2(1600, 720), Vector2(1760, 860),
-]
-const QINGZHOU_SLOTS := [
-	Vector2(640, 480), Vector2(300, 420), Vector2(1000, 300), Vector2(1080, 640),
-	Vector2(700, 780), Vector2(1440, 440), Vector2(1480, 620), Vector2(1620, 880),
-]
+func _maps() -> Array[BattleMapDef]:
+	var out: Array[BattleMapDef] = []
+	for d: Dictionary in MAPS:
+		var m := BattleMapDef.new()
+		m.id = d["id"]
+		m.title = d["title"]
+		m.classic = d["classic"]
+		m.quote = d["quote"]
+		m.region = d["region"]
+		m.boss = d["boss"]
+		m.path_points = PackedVector2Array(d["path"])
+		m.slots = PackedVector2Array(d["slots"])
+		for r: Array in d.get("rivers", []):
+			m.rivers.append(PackedVector2Array(r))
+		m.river_width = d.get("river_width", 60.0)
+		m.dry = d.get("dry", false)
+		for l: Array in d.get("lakes", []):
+			m.lakes.append(PackedVector2Array(l))
+		for l: Array in d.get("seas", []):
+			m.seas.append(PackedVector2Array(l))
+		m.woods = PackedVector3Array(d.get("woods", []))
+		m.peaks = PackedVector4Array(d.get("peaks", []))
+		out.append(m)
+	return out
 
 
 func _qz_battle(id: StringName, name: String, kind: BattleDef.Kind, waves: Array[WaveDef]) -> BattleDef:
-	var b := BattleDef.new()
-	b.id = id
-	b.display_name = name
-	b.kind = kind
-	b.region = &"qingzhou"
-	b.path_points = PackedVector2Array(QINGZHOU_PATH)
-	b.slots = PackedVector2Array(QINGZHOU_SLOTS)
-	b.waves = waves
-	return b
+	return _region_battle(id, name, kind, waves, &"qingzhou")
 
 
 ## 普通战 5 波、精英 5 波、首领 6 波。第一波前 8 秒准备，之后每波前 15 秒倒计时，可提前召唤换灵气。

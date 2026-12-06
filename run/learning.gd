@@ -60,7 +60,7 @@ static func apply_kills(run: RunState, lib: ContentLibrary, kill_log: Dictionary
 		if log.is_empty() or has_offer(run, inst.uid):
 			continue
 		var ids: Array = log.keys()
-		ids.sort()
+		ids.sort_custom(func(x: StringName, y: StringName) -> bool: return String(x) < String(y))
 		for id: StringName in ids:
 			if can_learn_from(lib.beasts, inst, id):
 				inst.kills[id] = int(inst.kills.get(id, 0)) + int(log[id])

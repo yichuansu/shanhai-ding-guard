@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_7khon"]
+
+[resource]
+script = ExtResource("1_7khon")
+id = &"zhongdi"
+title = "众帝之台"
+classic = "海外北经"
+quote = "禹杀相柳，其血腥，不可以树五谷种。禹厥之，三仞三沮，乃以为众帝之台。"
+boss = true
+path_points = PackedVector2Array(2150, 200, 1700, 160, 500, 180, 250, 360, 400, 540, 1700, 540, 1950, 720, 1700, 900, 500, 900, 280, 780, 500, 720)
+slots = PackedVector2Array(1500, 320, 900, 340, 520, 400, 1040, 700, 1660, 720, 1320, 740, 640, 740)
+woods = PackedVector3Array()
+peaks = PackedVector4Array()

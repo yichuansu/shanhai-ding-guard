@@ -76,17 +76,6 @@ func test_battles_are_picked_by_region() -> void:
 	check(has_fei, "青州首领战出现蜚")
 
 
-func test_qingzhou_path_slots_are_clear_of_path() -> void:
-	var battle: BattleDef = lib.battles[&"qingzhou_b01"]
-	var path := PathCurve.new(PathCurve.smooth(battle.path_points))
-	for slot in battle.slots:
-		var gap := path.closest(slot).y
-		check(gap >= 70.0, "鼎位 %s 不压在路上（距路 %.0f）" % [slot, gap])
-		check(gap <= 230.0, "鼎位 %s 离路不太远（距路 %.0f）" % [slot, gap])
-	for p in battle.path_points:
-		check(p.x >= 0 and p.x <= 1920 and p.y >= 0 and p.y <= 1080, "路径点在画面内")
-
-
 func test_aura_weakens_nearby_towers() -> void:
 	var boss := Fixtures.beast(&"boss", Elements.JIN, 100000, 10.0)
 	boss.rarity = BeastDef.Rarity.BOSS

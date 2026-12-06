@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_s2dox"]
+
+[resource]
+script = ExtResource("1_s2dox")
+id = &"taishan_e"
+title = "泰山"
+classic = "东山经"
+quote = "其上多玉，其下多金……环水出焉，东流注于江。"
+region = &"qingzhou"
+path_points = PackedVector2Array(260, 540, 450, 490, 680, 280, 1150, 190, 1650, 260, 1870, 540, 1680, 830, 1150, 910, 700, 800, 600, 580, 850, 420, 1200, 430)
+slots = PackedVector2Array(500, 600, 1380, 340, 1640, 500, 1560, 720, 1320, 760, 1080, 760, 760, 660, 960, 540)
+rivers = Array[PackedVector2Array]([PackedVector2Array(2300, 200, 2060, 300, 2080, 800, 1700, 1010, 900, 1030, 300, 920, -100, 960)])
+woods = PackedVector3Array()
+peaks = PackedVector4Array()

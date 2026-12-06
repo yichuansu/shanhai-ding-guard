@@ -51,9 +51,11 @@ func test_every_beast_has_valid_art() -> void:
 
 
 func test_backgrounds_and_ui_textures() -> void:
-	for region in Regions.ORDER:
-		var bg := BeastArt.background_texture(region)
-		check(bg != null and bg.get_width() == 2520 and bg.get_height() == 1440, "%s 有 2520×1440 的战场背景" % region)
+	for id: StringName in lib.maps:
+		var m: BattleMapDef = lib.maps[id]
+		var bg := BeastArt.map_background(id)
+		var want := m.size + BeastArt.MAP_BLEED * 2.0
+		check(bg != null and bg.get_size() == want, "地图 %s 有 %s 的背景" % [id, want])
 	check(BeastArt.paper_texture() != null, "有宣纸底图")
 	check(BeastArt.prop_texture("ding") != null, "有铜鼎图")
 	var theme: Theme = load("res://assets/ui_theme.tres")

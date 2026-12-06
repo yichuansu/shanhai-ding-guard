@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BattleMapDef" format=4]
+
+[ext_resource type="Script" path="res://content/defs/battle_map_def.gd" id="1_pb6io"]
+
+[resource]
+script = ExtResource("1_pb6io")
+id = &"jingshan"
+title = "景山"
+classic = "北次三经"
+quote = "南望盐贩之泽，北望少泽。"
+path_points = PackedVector2Array(60, 300, 500, 220, 1000, 300, 1500, 220, 1950, 330, 2000, 620, 1750, 900, 1100, 960, 500, 900, 280, 700, 450, 520, 900, 560, 1200, 480)
+slots = PackedVector2Array(500, 380, 1140, 380, 1800, 480, 1720, 720, 600, 740, 280, 480, 840, 440)
+lakes = Array[PackedVector2Array]([PackedVector2Array(800, 640, 1100, 620, 1550, 660, 1750, 740, 1500, 830, 1000, 840, 750, 760)])
+woods = PackedVector3Array()
+peaks = PackedVector4Array()
