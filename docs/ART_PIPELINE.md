@@ -49,7 +49,7 @@
 
 ## 3. 现状：剪纸风格过渡美术
 
-目前 30 只异兽都有一套**代码绘制的剪纸风格过渡美术**（`tools/art/vector/`）：墨线粗轮廓、平涂、剪纸刻纹（人字纹、鱼鳞纹、云纹），造型照原文。它们风格统一、轮廓清楚，但达不到刻本插图的线条韵味，等 AI 美术到位后一只一只替换：把新图处理到 `art/beasts/<id>/body.png` 覆盖即可。
+目前 30 只异兽都有一套**代码绘制的剪纸风格过渡美术**（`tools/art/vector/`）：墨线粗轮廓、平涂、剪纸刻纹（人字纹、鱼鳞纹、云纹），造型照原文。处理时再加刻本式排线暗部（右下边缘斜排线）和上轻下重的墨线。它们风格统一、轮廓清楚，但达不到刻本插图的线条韵味，等 AI 美术到位后一只一只替换：把新图处理到 `art/beasts/<id>/body.png` 覆盖即可。
 
 重新生成过渡美术：
 
@@ -57,7 +57,7 @@
 pip install cairosvg pillow
 python3 tools/art/vector/bifang.py           # 毕方单独一个脚本
 python3 tools/art/vector/render_all.py       # 其余 29 只，另出总览图 art_src/beasts/contact_sheet.png
-python3 tools/art/prepare_beast.py --all --outline 3
+python3 tools/art/prepare_beast.py --all --outline 3 --hatch 40 --weight 5
 ```
 
 `tools/art/vector/kit.py` 是部件库（四足兽躯干与腿、各种头、羽翼、尾巴、火焰、纹样），`beasts.py` 是每只异兽的组合配方；改风格改部件库，改某只改它的配方。点缀五行写在 `beasts.py` 的 `ACCENTS`，渲染时会写成 `accent.txt` 供处理脚本读取。

@@ -4,7 +4,7 @@
     pip install cairosvg pillow
     python3 tools/art/vector/render_all.py            # 全部
     python3 tools/art/vector/render_all.py fei bo     # 只渲染这几只
-之后运行 python3 tools/art/prepare_beast.py --all --outline 3 处理成游戏用的 body.png。
+之后运行 python3 tools/art/prepare_beast.py --all --outline 3 --hatch 40 --weight 5 处理成游戏用的 body.png。
 """
 import pathlib
 import sys

@@ -6,7 +6,7 @@
 
     pip install cairosvg pillow
     python3 tools/art/vector/bifang.py      # 输出 art_src/beasts/bifang/raw.png
-    python3 tools/art/prepare_beast.py art_src/beasts/bifang/raw.png bifang --outline 3
+    python3 tools/art/prepare_beast.py art_src/beasts/bifang/raw.png bifang --outline 3 --hatch 40 --weight 5
 
 这是过渡用的样张，不是最终的刻本风格美术。
 """
