@@ -293,7 +293,7 @@ func _draw_slots() -> void:
 		var free := not sim.towers.has(i)
 		if not has_bg:
 			draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
-		if selected_uid >= 0 and free:
+		if i == selected_slot and free:
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)
 			draw_arc(pos, 50.0, 0.0, TAU, 40, Color(CAPTURE_COLOR, 0.4 + 0.6 * pulse), 3.0)
 	if selected_uid >= 0 and hover_slot >= 0 and not sim.towers.has(hover_slot):

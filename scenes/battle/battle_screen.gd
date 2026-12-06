@@ -1,33 +1,42 @@
 extends Node2D
 ## 守鼎战控制器：驱动 SimClock → BattleSim，把点击翻译成意图，刷新 HUD，按事件播音效和震屏。
+## 布局（按手机横屏排）：战场铺满，界面只占四角和顶部中间的小条，建造 / 升级就地弹出。
+##   左上资源条、顶部中间波次条（含提前召唤）、右上暂停 / 倍速、左下技能、右下五行阵（成阵才显示）
 ## 操作：
-##   点下方阵容选中异兽 → 点空鼎位部署（悬停鼎位可预览射程）
-##   点已部署的异兽 → 右下角弹出升级 / 收回
+##   点空鼎位 → 鼎位旁弹出可部署的异兽，点一只就部署（鼠标悬停选项可预览射程）
+##   点已部署的异兽 → 旁边弹出升级 / 收回（长按面板看特性）
 ##   点带"可收"金圈的敌人 → 消耗镇鼎符捕获
 ##   点技能按钮 → 再点战场释放（金色圈是范围，右键取消）
-##   右上角倒计时期间可"提前召唤"下一波，剩余时间越多奖励灵气越多
-##   长按（触屏）或悬停（鼠标）阵容里的异兽、技能按钮，弹出详情：数值、特性、习得进度
+##   波次条倒计时期间可"提前召唤"下一波，剩余时间越多奖励灵气越多
+##   长按（触屏）或悬停（鼠标）建造选项、技能按钮、升级面板，弹出详情：数值、特性、习得进度
 
 const SLOT_PICK_RADIUS := 56.0
 const ENEMY_PICK_PADDING := 24.0
 const SHAKE_DECAY := 6.0
 const LONG_PRESS_MS := 400
 const LONG_PRESS_SLOP := 24.0
+## 弹出菜单离鼎位中心的距离（战场坐标）
+const POPUP_GAP := 70.0
+const CHIP_BG := Color(0.937, 0.914, 0.863, 0.88)
+const CHIP_BORDER := Color("6d5a3a")
 
 var sim: BattleSim
 var clock := SimClock.new()
-var selected_uid := -1
 var selected_slot := -1
 
 @onready var view: BattleView = $View
 @onready var camera: Camera2D = $Camera
 
 var _status: Label
-var _roster_bar: HBoxContainer
+var _build_panel: PanelContainer
+var _build_row: HBoxContainer
+var _build_buttons: Dictionary = {}  # uid → Button
+var _build_slot := -1
 var _speed_button: Button
 var _pause_button: Button
 var _skill_button: Button
 var _formation_label: Label
+var _formation_chip: PanelContainer
 var _wave_label: Label
 var _call_button: Button
 var _tower_panel: PanelContainer
@@ -39,7 +48,6 @@ var _result_label: Label
 var _skill_aiming := false
 var _finished := false
 var _shake := 0.0
-var _roster_dirty := true
 var _hud: Control
 var _detail_panel: PanelContainer
 var _detail_label: Label
@@ -109,7 +117,6 @@ func _react(events: Array[Dictionary]) -> void:
 				_shake = 1.0
 			"deployed", "recalled":
 				Sfx.play("deploy")
-				_roster_dirty = true
 			"upgraded":
 				Sfx.play("upgrade")
 			"skill":
@@ -146,7 +153,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mb.button_index == MOUSE_BUTTON_RIGHT:
 		_set_aiming(false)
 		_select_slot(-1)
-		_select(-1)
 		return
 	if mb.button_index != MOUSE_BUTTON_LEFT:
 		return
@@ -172,12 +178,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	var slot := _slot_at(pos)
 	if slot >= 0:
-		if sim.towers.has(slot):
-			_select(-1)
-			_select_slot(-1 if slot == selected_slot else slot)
-		elif selected_uid >= 0:
-			sim.queue_deploy(selected_uid, slot)
-			_select(-1)
+		# 空鼎位弹建造菜单，有异兽的弹升级菜单；再点一次收起
+		_select_slot(-1 if slot == selected_slot else slot)
 		get_viewport().set_input_as_handled()
 		return
 	_select_slot(-1)
@@ -190,7 +192,7 @@ func _slot_at(pos: Vector2) -> int:
 	return -1
 
 
-func _build_hud(def: BattleDef) -> void:
+func _build_hud(_def: BattleDef) -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	# CanvasLayer 会切断主题继承，所以在下面包一层全屏 Control 显式挂上界面主题。
@@ -201,86 +203,108 @@ func _build_hud(def: BattleDef) -> void:
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.theme = get_tree().root.theme
 	canvas.add_child(layer)
-	var top := HBoxContainer.new()
-	top.position = Vector2(24, 16)
-	top.add_theme_constant_override("separation", 20)
-	layer.add_child(top)
-	_status = _label(26, Color("1c2421"))
-	top.add_child(_status)
+
+	# 左上：资源条
+	var res_chip := _chip()
+	layer.add_child(res_chip)
+	res_chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	_status = _label(24, Color("1c2421"))
+	res_chip.add_child(_status)
+
+	# 顶部中间：波次条（倒计时 + 提前召唤）
+	var wave_chip := _chip()
+	layer.add_child(wave_chip)
+	wave_chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	wave_chip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var wave_row := HBoxContainer.new()
+	wave_row.add_theme_constant_override("separation", 12)
+	wave_chip.add_child(wave_row)
+	_wave_label = _label(22, Color("1c2421"))
+	_wave_label.custom_minimum_size = Vector2(0, 48)
+	_wave_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wave_row.add_child(_wave_label)
+	_call_button = _button("", _on_call_pressed)
+	_call_button.custom_minimum_size = Vector2(0, 48)
+	_call_button.add_theme_font_size_override("font_size", 22)
+	wave_row.add_child(_call_button)
+
+	# 右上：暂停、倍速
+	var ctl := HBoxContainer.new()
+	ctl.add_theme_constant_override("separation", 10)
+	layer.add_child(ctl)
 	_pause_button = _button("暂停", _toggle_pause)
-	top.add_child(_pause_button)
+	_pause_button.custom_minimum_size = Vector2(96, 56)
+	ctl.add_child(_pause_button)
 	_speed_button = _button("", _toggle_speed)
-	top.add_child(_speed_button)
+	_speed_button.custom_minimum_size = Vector2(96, 56)
+	ctl.add_child(_speed_button)
+	ctl.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	ctl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+
+	# 左下：守鼎人技能
 	if sim.keeper != null and sim.keeper.skill != null:
 		_skill_button = _button("", _on_skill_pressed)
-		_skill_button.custom_minimum_size = Vector2(260, 56)
+		_skill_button.custom_minimum_size = Vector2(240, 64)
 		_add_detail(_skill_button, func() -> String: return sim.keeper.skill.description)
-		top.add_child(_skill_button)
+		layer.add_child(_skill_button)
+		_skill_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+		_skill_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-	# 左上一列：战斗名、五行阵、下一波预告、提前召唤
-	var wave_box := VBoxContainer.new()
-	wave_box.position = Vector2(24, 84)
-	wave_box.custom_minimum_size = Vector2(340, 0)
-	wave_box.add_theme_constant_override("separation", 6)
-	layer.add_child(wave_box)
-	var title := _label(22, Color("59655f"))
-	title.text = def.display_name
-	wave_box.add_child(title)
-	_formation_label = _label(22, Color("1f5a4e"))
-	_formation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_formation_label.custom_minimum_size = Vector2(340, 0)
-	wave_box.add_child(_formation_label)
-	_wave_label = _label(22, Color("1c2421"))
-	_wave_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_wave_label.custom_minimum_size = Vector2(340, 0)
-	wave_box.add_child(_wave_label)
-	_call_button = _button("", _on_call_pressed)
-	_call_button.custom_minimum_size = Vector2(320, 56)
-	wave_box.add_child(_call_button)
+	# 右下：五行阵（成阵才显示）
+	_formation_chip = _chip()
+	_formation_chip.visible = false
+	_formation_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_formation_chip)
+	_formation_label = _label(20, Color("1f5a4e"))
+	_formation_chip.add_child(_formation_label)
+	_formation_chip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	_formation_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_formation_chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-	# 阵容栏贴底，往上长
-	_roster_bar = HBoxContainer.new()
-	_roster_bar.add_theme_constant_override("separation", 12)
-	layer.add_child(_roster_bar)
-	_roster_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
-	_roster_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# 建造菜单：点空鼎位时在旁边弹出
+	_build_panel = _chip()
+	_build_panel.visible = false
+	layer.add_child(_build_panel)
+	_build_row = HBoxContainer.new()
+	_build_row.add_theme_constant_override("separation", 8)
+	_build_panel.add_child(_build_row)
 
-	_tower_panel = PanelContainer.new()
-	_tower_panel.custom_minimum_size = Vector2(400, 0)
+	# 升级菜单：点已部署的异兽时在旁边弹出；长按面板看特性
+	_tower_panel = _chip()
 	_tower_panel.visible = false
 	layer.add_child(_tower_panel)
+	_add_detail(_tower_panel, _selected_tower_detail)
 	var tbox := VBoxContainer.new()
-	tbox.add_theme_constant_override("separation", 10)
+	tbox.add_theme_constant_override("separation", 8)
 	_tower_panel.add_child(tbox)
-	_tower_title = _label(24, Color("1c2421"))
+	_tower_title = _label(22, Color("1c2421"))
+	_tower_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tbox.add_child(_tower_title)
-	_tower_info = _label(20, Color("3d4a44"))
-	_tower_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tower_info.custom_minimum_size = Vector2(400, 0)
+	_tower_info = _label(18, Color("3d4a44"))
+	_tower_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tbox.add_child(_tower_info)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	tbox.add_child(row)
 	_upgrade_button = _button("", _on_upgrade_pressed)
-	_upgrade_button.custom_minimum_size = Vector2(220, 56)
+	_upgrade_button.custom_minimum_size = Vector2(150, 60)
+	_upgrade_button.add_theme_font_size_override("font_size", 22)
 	row.add_child(_upgrade_button)
 	_recall_button = _button("", _on_recall_pressed)
-	_recall_button.custom_minimum_size = Vector2(140, 56)
+	_recall_button.custom_minimum_size = Vector2(110, 60)
+	_recall_button.add_theme_font_size_override("font_size", 22)
 	row.add_child(_recall_button)
-	# 右上贴边，面板变宽时往左长
-	_tower_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
-	_tower_panel.offset_top = 96
-	_tower_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
-	# 详情浮层：放在阵容栏上方，不挡点击
+	# 详情浮层：不挡点击
 	_detail_panel = PanelContainer.new()
 	_detail_panel.visible = false
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_panel.custom_minimum_size = Vector2(560, 0)
+	_detail_panel.custom_minimum_size = Vector2(520, 0)
 	layer.add_child(_detail_panel)
-	_detail_label = _label(24, Color("1c2421"))
+	_detail_label = _label(22, Color("1c2421"))
 	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_label.custom_minimum_size = Vector2(560, 0)
+	_detail_label.custom_minimum_size = Vector2(520, 0)
 	_detail_panel.add_child(_detail_label)
 
 	_result_panel = PanelContainer.new()
@@ -300,34 +324,115 @@ func _build_hud(def: BattleDef) -> void:
 	_result_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 
 
-## 战场按 1920×1080 设计：缩放镜头让整块战场塞进当前视口（触屏放大界面后视口变小）。
+## 角落小条和弹出菜单用的紧凑底板：半透明宣纸 + 青铜细边，比主题面板省地方。
+func _chip() -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = CHIP_BG
+	sb.border_color = CHIP_BORDER
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	p.add_theme_stylebox_override("panel", sb)
+	return p
+
+
+## 镜头只框住战场实际用到的范围（路线、鼎位、铜鼎，四周留出敌人身高和顶部界面的位置），
+## 而不是整张 1920×1080 设计画面：手机宽屏上战场能放大两成左右，鼎位更好点。
+## 镜头中心夹在背景出血范围内，边缘不会露底。
+const FIT_PAD_SIDE := 90.0
+const FIT_PAD_TOP := 170.0
+const FIT_PAD_BOTTOM := 110.0
+const BG_RECT := Rect2(-300, -180, 2520, 1440)
+
+
 func _fit_camera() -> void:
 	var vp := get_viewport_rect().size
-	var z := minf(vp.x / UiFrame.DESIGN_WIDTH, vp.y / UiFrame.DESIGN_HEIGHT)
+	var r := Rect2(sim.path.points[0], Vector2.ZERO)
+	for p in sim.path.points:
+		r = r.expand(p)
+	for p in sim.battle.slots:
+		r = r.expand(p)
+	r = r.grow_individual(FIT_PAD_SIDE, FIT_PAD_TOP, FIT_PAD_SIDE, FIT_PAD_BOTTOM)
+	var z := minf(vp.x / r.size.x, vp.y / r.size.y)
+	# 至少和原来框整张设计画面一样大，背景也不会小到露边
+	z = maxf(z, minf(vp.x / UiFrame.DESIGN_WIDTH, vp.y / UiFrame.DESIGN_HEIGHT))
+	z = maxf(z, maxf(vp.x / BG_RECT.size.x, vp.y / BG_RECT.size.y))
 	camera.zoom = Vector2(z, z)
+	var half := vp / z / 2.0
+	var c := r.get_center()
+	camera.position = Vector2(
+		clampf(c.x, BG_RECT.position.x + half.x, BG_RECT.end.x - half.x),
+		clampf(c.y, BG_RECT.position.y + half.y, BG_RECT.end.y - half.y))
 
 
-func _rebuild_roster() -> void:
-	_roster_dirty = false
-	for child in _roster_bar.get_children():
+## 建造菜单：列出没上场的异兽，图在上、名字和灵气在下。
+func _open_build_menu(slot: int) -> void:
+	_build_slot = slot
+	_build_buttons.clear()
+	for child in _build_row.get_children():
+		_build_row.remove_child(child)
 		child.queue_free()
 	for inst in sim.roster:
+		if sim.is_deployed(inst.uid):
+			continue
 		var def := sim.beast_def(inst.beast_id)
 		var b := Button.new()
-		b.toggle_mode = true
-		b.button_pressed = inst.uid == selected_uid
-		b.custom_minimum_size = Vector2(176, 84)
+		b.custom_minimum_size = Vector2(124, 124)
+		b.add_theme_font_size_override("font_size", 20)
 		var art := BeastArt.beast_texture(inst.beast_id)
 		if art != null:
 			b.icon = art
-			b.add_theme_constant_override("icon_max_width", 56)
-			b.custom_minimum_size = Vector2(224, 84)
-		var tag := "·镇守" if def.guard_hp > 0 else ""
-		b.text = "%s·%s%s%s\n灵气 %d%s" % [def.display_name, Elements.DISPLAY[def.element], tag, "" if inst.tier == 1 else " ★%d" % inst.tier, def.deploy_cost, " · 悟" if inst.learned != &"" else ""]
+			b.add_theme_constant_override("icon_max_width", 64)
+			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			b.expand_icon = false
+		var star := "" if inst.tier == 1 else "★%d" % inst.tier
+		b.text = "%s%s\n灵气 %d" % [def.display_name, star, def.deploy_cost]
 		_add_detail(b, _beast_detail.bind(inst))
-		b.disabled = sim.is_deployed(inst.uid)
-		b.pressed.connect(_select.bind(inst.uid))
-		_roster_bar.add_child(b)
+		b.pressed.connect(_on_build_pressed.bind(inst.uid))
+		if _hover_details:
+			b.mouse_entered.connect(func() -> void:
+				view.selected_uid = inst.uid
+				view.hover_slot = slot)
+			b.mouse_exited.connect(func() -> void: view.selected_uid = -1)
+		_build_row.add_child(b)
+		_build_buttons[inst.uid] = b
+	if _build_buttons.is_empty():
+		var l := _label(22, Color("59655f"))
+		l.text = "阵容都已上场"
+		l.custom_minimum_size = Vector2(0, 56)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_build_row.add_child(l)
+	_build_panel.reset_size()
+
+
+func _on_build_pressed(uid: int) -> void:
+	if _consume_long_press():
+		return
+	if _build_slot >= 0:
+		sim.queue_deploy(uid, _build_slot)
+	_select_slot(-1)
+
+
+## 把弹出菜单摆到鼎位上方（放不下就放下方），并夹在屏幕内。
+func _place_popup(panel: Control, world_pos: Vector2) -> void:
+	panel.reset_size()
+	var size := panel.size
+	var xf := get_viewport().get_canvas_transform()
+	var gap := POPUP_GAP * xf.get_scale().y
+	var p := xf * world_pos - _hud.global_position
+	var vp := get_viewport().get_visible_rect().size
+	var x := p.x - size.x / 2.0
+	var y := p.y - gap - size.y
+	if y < 76.0:
+		y = p.y + gap
+	var left := 8.0 - _hud.global_position.x
+	var right := vp.x - _hud.global_position.x - size.x - 8.0
+	panel.position = Vector2(clampf(x, left, right), clampf(y, 8.0, vp.y - size.y - 8.0))
 
 
 func _beast_detail(inst: BeastInstance) -> String:
@@ -424,89 +529,112 @@ func _input(event: InputEvent) -> void:
 		_hide_detail()
 
 
-func _select(uid: int) -> void:
-	if _consume_long_press():
-		_roster_dirty = true
-		return
-	selected_uid = -1 if uid == selected_uid else uid
-	view.selected_uid = selected_uid
-	if selected_uid >= 0:
-		_select_slot(-1)
-	_roster_dirty = true
-
-
 func _select_slot(slot: int) -> void:
 	selected_slot = slot
 	view.selected_slot = slot
+	view.selected_uid = -1
+	_hide_detail()
+	if slot >= 0 and not sim.towers.has(slot):
+		_open_build_menu(slot)
+	else:
+		_build_slot = -1
 
 
 func _refresh_hud() -> void:
-	if _roster_dirty:
-		_rebuild_roster()
-	_status.text = "鼎 %d/%d   灵气 %d   镇鼎符 %d   第 %d/%d 波   已收服 %d" % [
-		maxi(sim.ding_hp, 0), sim.ding_max, sim.spirit, sim.talismans,
-		sim.current_wave_number(), sim.wave_count(), sim.captured_beasts.size()]
-	_speed_button.text = "%d 倍速" % int(clock.speed)
+	_status.text = "鼎 %d/%d　灵气 %d　镇鼎符 %d　收服 %d" % [
+		maxi(sim.ding_hp, 0), sim.ding_max, sim.spirit, sim.talismans, sim.captured_beasts.size()]
+	_speed_button.text = "×%d" % int(clock.speed)
 	_pause_button.text = "继续" if clock.paused else "暂停"
 	if _skill_button != null:
 		var skill := sim.keeper.skill
 		if _skill_aiming:
-			_skill_button.text = "选择位置（右键取消）"
+			_skill_button.text = "点战场释放"
 		elif sim.skill_cooldown > 0:
 			_skill_button.text = "%s %.1f 秒" % [skill.display_name, sim.skill_cooldown / BattleSim.TICKS_PER_SECOND]
 		else:
-			_skill_button.text = "%s（灵气 %d）" % [skill.display_name, skill.spirit_cost]
+			_skill_button.text = "%s · 灵气 %d" % [skill.display_name, skill.spirit_cost]
 		_skill_button.disabled = not sim.skill_ready() and not _skill_aiming
 	var parts: PackedStringArray = []
 	for f in Content.lib.formation_list():
 		if sim.active_formations.has(f.element):
 			parts.append("%s阵·%s（%d）" % [Elements.DISPLAY[f.element], f.display_name, sim.active_formations[f.element]])
-	_formation_label.text = "五行阵：" + ("、".join(parts) if not parts.is_empty() else "未成阵（同五行 2 只成阵）")
+	_formation_label.text = "　".join(parts)
+	_formation_chip.visible = not parts.is_empty()
 	_refresh_wave_panel()
-	_refresh_tower_panel()
+	_refresh_popups()
 
 
 func _refresh_wave_panel() -> void:
 	var preview := sim.next_wave_preview()
 	var gap := sim.wave_gap_remaining()
+	var head := "第 %d/%d 波" % [sim.current_wave_number(), sim.wave_count()]
 	if preview.is_empty():
-		_wave_label.text = "最后一波了，守住！"
+		_wave_label.text = head + " · 最后一波，守住！"
 		_call_button.visible = false
 		return
 	var names: PackedStringArray = []
 	for id: StringName in preview:
 		var def := sim.beast_def(id)
 		names.append("%s×%d" % [def.display_name if def else String(id), preview[id]])
+	# 敌人种类多时只列前两种，免得波次条把顶部撑满
+	var who := "、".join(names.slice(0, 2)) + ("等" if names.size() > 2 else "")
 	if gap > 0:
-		_wave_label.text = "第 %d 波 %.0f 秒后到来：%s" % [sim.current_wave_number(), ceilf(gap / BattleSim.TICKS_PER_SECOND), "、".join(names)]
+		_wave_label.text = "%s · %.0f 秒后 · %s" % [head, ceilf(gap / BattleSim.TICKS_PER_SECOND), who]
 		_call_button.visible = true
 		var bonus := sim.early_call_bonus()
-		_call_button.text = "提前召唤  +%d 灵气" % bonus if bonus > 0 else "立即召唤"
+		_call_button.text = "提前召唤 +%d" % bonus if bonus > 0 else "立即召唤"
 	else:
-		_wave_label.text = "第 %d 波来袭：%s" % [sim.current_wave_number(), "、".join(names)]
+		_wave_label.text = "%s · %s 来袭" % [head, who]
 		_call_button.visible = false
 
 
-func _refresh_tower_panel() -> void:
-	if selected_slot < 0 or not sim.towers.has(selected_slot):
+func _refresh_popups() -> void:
+	if selected_slot < 0:
 		_tower_panel.visible = false
-		if selected_slot >= 0:
-			_select_slot(-1)
+		_build_panel.visible = false
 		return
+	var slot_pos := sim.battle.slots[selected_slot]
+	if not sim.towers.has(selected_slot):
+		# 建造菜单：刚部署成功（异兽上了鼎位）时这里会切到升级菜单，所以先关掉
+		if _build_slot != selected_slot:
+			_select_slot(-1)
+			return
+		_tower_panel.visible = false
+		_build_panel.visible = true
+		for uid: int in _build_buttons:
+			var inst := sim.instance_by_uid(uid)
+			var b: Button = _build_buttons[uid]
+			b.disabled = inst == null or sim.is_deployed(uid) or sim.spirit < sim.beast_def(inst.beast_id).deploy_cost
+		_place_popup(_build_panel, slot_pos)
+		return
+	if _build_slot == selected_slot:
+		# 刚从建造菜单部署上去：收起菜单，不自动弹升级
+		_select_slot(-1)
+		return
+	_build_panel.visible = false
 	var t: TowerUnit = sim.towers[selected_slot]
 	_tower_panel.visible = true
-	_tower_title.text = "%s · Lv.%d · 伤害 %d · 射程 %d" % [t.def.display_name, t.level,
+	_tower_title.text = "%s · Lv.%d" % [t.def.display_name, t.level]
+	_tower_info.text = "伤害 %d · 射程 %d" % [
 		int(t.def.damage * BattleSim.LEVEL_DAMAGE_MULT[t.level] * BattleSim.TIER_DAMAGE_MULT[t.instance.tier]), int(sim.tower_range(t))]
 	var cost := sim.upgrade_cost(selected_slot)
 	if cost < 0:
 		_upgrade_button.text = "已满级"
 		_upgrade_button.disabled = true
 	else:
-		_upgrade_button.text = "升到 Lv.%d（灵气 %d）" % [t.level + 1, cost]
+		_upgrade_button.text = "升级 %d" % cost
 		_upgrade_button.disabled = sim.spirit < cost
 	_recall_button.text = "收回 +%d" % sim.recall_refund(selected_slot)
-	_tower_info.text = "\n".join(_trait_lines(t.instance))
-	_tower_info.visible = _tower_info.text != ""
+	_place_popup(_tower_panel, slot_pos)
+
+
+func _selected_tower_detail() -> String:
+	if selected_slot < 0 or not sim.towers.has(selected_slot):
+		return ""
+	var t: TowerUnit = sim.towers[selected_slot]
+	var lines: PackedStringArray = ["%s · %s · Lv.%d" % [t.def.display_name, Elements.DISPLAY[t.def.element], t.level]]
+	lines.append_array(_trait_lines(t.instance))
+	return "\n".join(lines)
 
 
 func _show_result() -> void:
@@ -514,7 +642,7 @@ func _show_result() -> void:
 	var won := sim.outcome == BattleSim.Outcome.WON
 	_result_label.text = "守住了！" if won else "鼎破了……"
 	_result_panel.visible = true
-	_tower_panel.visible = false
+	_select_slot(-1)
 	Sfx.play("victory" if won else "defeat")
 	Game.finish_battle(sim)
 
