@@ -21,4 +21,6 @@ enum Kind { NORMAL, ELITE, BOSS }
 ## 开打时套用的地图（BattleMapDef.id）与是否左右镜像；为空表示直接用上面的 path_points / slots。
 ## 由 RunRules.battle_for_node 在副本上设置，.tres 里不存。
 var map_id: StringName = &""
+## 涉水路段（沿路线距离的区间），来自地图；敌人在这些路段按五行受影响（BattleSim.FORD_SPEED）。
+var fords := PackedVector2Array()
 var mirrored := false

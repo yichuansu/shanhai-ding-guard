@@ -16,6 +16,8 @@ var slow_ticks := 0
 var burn_per_tick := 0.0
 var burn_ticks := 0
 var frozen_ticks := 0
+## 正在涉水（表现层画水纹用）
+var wading := false
 ## 被哪个鼎位的镇守异兽挡住，-1 表示没有。
 var blocked_by := -1
 ## 最后一次命中它的我方异兽 uid，-1 表示没有（或最后是守鼎人技能）。致命一击记在这只名下。

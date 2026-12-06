@@ -371,6 +371,13 @@ func _draw_enemy_bodies(a: float) -> void:
 		if not e.alive:
 			continue
 		var pos := sim.path.position_at(lerpf(e.prev_distance, e.distance, a))
+		if e.wading:
+			# 涉水：脚下两圈水纹，一圈随时间扩散
+			var ph := fmod(_time * 1.6 + float(e.id) * 0.37, 1.0)
+			draw_set_transform(pos + Vector2(0, 6), 0.0, Vector2(1.0, 0.38))
+			draw_arc(Vector2.ZERO, 32.0, 0.0, TAU, 32, Color(0.22, 0.36, 0.42, 0.75), 4.0)
+			draw_arc(Vector2.ZERO, 32.0 + 30.0 * ph, 0.0, TAU, 32, Color(0.22, 0.36, 0.42, 0.6 * (1.0 - ph)), 3.0)
+			draw_set_transform(Vector2.ZERO)
 		for ab in e.def.abilities:
 			if ab.trigger == &"aura" and ab.radius > 0.0:
 				var pulse := 0.5 + 0.5 * sin(_time * 3.0)

@@ -12,3 +12,4 @@ path_points = PackedVector2Array(1150, 40, 1100, 150, 899, 131, 700, 170, 350, 3
 slots = PackedVector2Array(800, 260, 460, 600, 780, 840, 1520, 800, 1480, 380, 900, 520, 1260, 580)
 woods = PackedVector3Array(1950, 950, 120)
 peaks = PackedVector4Array(1080, 600, 380, 200, 1650, 520, 200, 110)
+fords = PackedVector2Array()

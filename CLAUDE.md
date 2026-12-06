@@ -24,7 +24,8 @@
 - `run/`：一局的状态与规则（`run_state.gd`、`run_rules.gd`、`learning.gd` 异兽习得）。`meta/`：跨局档案（图鉴、鼎劫、守鼎人解锁、战绩 `run_history.gd`、每日挑战 `daily.gd`）。
 - 存档 JSON，新字段一律 `d.get(key, 默认值)` 兼容旧档。
 - 界面主题在 `Game._ready` 运行时挂到根窗口（不写进工程设置，避免全新克隆首次导入时报错）。
-- 战场地图：`content/maps/*.tres`（`BattleMapDef`，由生成脚本里的 `MAPS` 表生成），每张对应《山海经》里的一座山（篇目、山名、摘句、河湖海林山），按 2200×1080 设计，比 16:9 宽，铺满宽屏手机。路线形状各不相同（8 字交叉、盘山、泪滴环、绕泽、沿岸），路线自己交叉处背景画成架在上面的木桥；河是蛇曲、上游窄下游宽，过路处架木桥。战斗（`BattleDef`）只管波次，开打时 `RunRules.battle_for_node` 按种子从本州地图里抽一张、可能左右镜像（相邻几层不撞图）；Game 和 `simulate_runs` 共用它。冀州 4 张 + 首领众帝之台，青州 4 张 + 首领太山。
+- 战场地图：`content/maps/*.tres`（`BattleMapDef`，由生成脚本里的 `MAPS` 表生成），每张对应《山海经》里的一座山（篇目、山名、摘句、河湖海林山），按 2200×1080 设计，比 16:9 宽，铺满宽屏手机。路线形状各不相同（8 字交叉、盘山、泪滴环、绕泽、沿岸），路线自己交叉处背景画成架在上面的木桥；河是蛇曲、宽窄起伏，路面淡土色、边缘毛糙地融进地里。
+- 涉水：路线过河处是浅滩（不架桥），`BattleMapDef.fords` 是沿路距离区间，由设计工具用画背景时同一套河宽（`make_backgrounds.river_width_fn` / `ford_spans`）算出，和画面一致。敌人涉水按五行：水属加速、火属大减速、土属无碍、木属稍慢但回血、其余稍慢（`BattleSim.FORD_SPEED` / `FORD_REGEN`）。战斗（`BattleDef`）只管波次，开打时 `RunRules.battle_for_node` 按种子从本州地图里抽一张、可能左右镜像（相邻几层不撞图）；Game 和 `simulate_runs` 共用它。冀州 4 张 + 首领众帝之台，青州 4 张 + 首领太山。
 - 战场路径：数据里是控制点，`PathCurve.smooth`（Chaikin 4 轮）圆成曲线；`tools/art/make_backgrounds.py` 用同一算法按地图逐张画背景（`art/backgrounds/maps/<id>.jpg`，四周 300/180 出血，镜像时游戏里翻转）。改路线后要重新生成背景（可只传地图 id）。
 - 加 / 改地图的难度基准：冀州路长约 5000–5800、7 个鼎位，青州约 3500–4500、8 个鼎位；鼎位离路 90–200、互相至少 200（`tests/test_maps.gd` 把关）。`simulate_runs` 末尾按地图打印场数、平均掉鼎、输的场数，难度集中在首领图。
 - **StringName 不能直接 `sort()`**：它按内部地址排，不同设备、不同启动结果不一样，会破坏同种子同结果。排序一律 `sort_custom` 按 `String` 比。

@@ -14,3 +14,4 @@ slots = PackedVector2Array(1780, 620, 1080, 320, 480, 520, 740, 820, 1420, 740, 
 lakes = Array[PackedVector2Array]([PackedVector2Array(1847, 859, 1948, 835, 2036, 838, 2094, 888, 2146, 969, 2037, 964, 1973, 995, 1886, 1016, 1887, 928)])
 woods = PackedVector3Array()
 peaks = PackedVector4Array(1230, 700, 300, 120)
+fords = PackedVector2Array()

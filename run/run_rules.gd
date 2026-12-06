@@ -57,6 +57,8 @@ static func apply_map(battle: BattleDef, m: BattleMapDef, mirrored: bool) -> Bat
 	b.mirrored = mirrored
 	b.path_points = _mirror(m.path_points, m.size.x) if mirrored else m.path_points
 	b.slots = _mirror(m.slots, m.size.x) if mirrored else m.slots
+	# 镜像不改变沿路线的距离，涉水路段照抄
+	b.fords = m.fords
 	return b
 
 

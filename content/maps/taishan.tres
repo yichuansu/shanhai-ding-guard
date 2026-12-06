@@ -17,3 +17,4 @@ river_width = 56.0
 dry = true
 woods = PackedVector3Array()
 peaks = PackedVector4Array()
+fords = PackedVector2Array()

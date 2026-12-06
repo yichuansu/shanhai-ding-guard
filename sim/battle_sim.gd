@@ -17,6 +17,9 @@ extends RefCounted
 ##   9. 清理死亡单位，结算清波（on_wave_end），判定胜负
 ## 首领漏到鼎前直接判负，不论铜鼎还剩多少耐久。
 ##
+## 涉水（battle.fords 里的路段，路线过河处）：敌人按五行受影响，见 FORD_SPEED / FORD_REGEN。
+##   水属如鱼得水加速；水克火，火属大减速；土克水，土属不受影响；木属稍慢但水生木、每秒回血；其余稍慢。
+##
 ## 效果来源：异兽特性、法宝、守鼎人被动、五行阵（作用域为该五行）。支持的 trigger / op：
 ##   passive         / adjacent_damage_pct      相邻异兽伤害 +amount
 ##   passive         / global_damage_pct        全体伤害 +amount
@@ -113,6 +116,11 @@ var _started := false
 var _hp_scale := 1.0
 var _boss_hp_scale := 1.0
 var _speed_scale := 1.0
+## 涉水时的移速倍率（按五行）；不在表里的按 FORD_SPEED_DEFAULT
+const FORD_SPEED := {&"shui": 1.5, &"huo": 0.55, &"tu": 1.0}
+const FORD_SPEED_DEFAULT := 0.8
+## 木属涉水每秒回复最大生命的比例
+const FORD_REGEN := 0.03
 ## 首领漏到鼎前：本拍必定判负，清波回复也救不回来。
 var _boss_leaked := false
 
@@ -514,6 +522,11 @@ func _move_enemies() -> void:
 				continue
 			e.blocked_by = -1
 		var speed := e.def.move_speed / TICKS_PER_SECOND * _speed_scale
+		e.wading = _in_ford(e.distance)
+		if e.wading:
+			speed *= float(FORD_SPEED.get(e.def.element, FORD_SPEED_DEFAULT))
+			if e.def.element == Elements.MU and e.hp < e.max_hp:
+				e.hp = minf(e.hp + e.max_hp * FORD_REGEN / TICKS_PER_SECOND, e.max_hp)
 		if e.slow_ticks > 0:
 			speed *= e.slow_multiplier
 			e.slow_ticks -= 1
@@ -540,6 +553,13 @@ func _move_enemies() -> void:
 				_boss_leaked = true
 			_resolve(e)
 			events.append({"type": "leaked", "enemy_id": e.id, "damage": e.def.leak_damage, "boss": e.def.rarity == BeastDef.Rarity.BOSS, "position": path.points[path.points.size() - 1]})
+
+
+func _in_ford(d: float) -> bool:
+	for f in battle.fords:
+		if d >= f.x and d <= f.y:
+			return true
+	return false
 
 
 func _enemy_abilities() -> void:

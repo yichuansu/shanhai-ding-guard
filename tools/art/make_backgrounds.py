@@ -261,33 +261,127 @@ def waves(size, avoid, rng, region_mask):
     return layer.filter(ImageFilter.GaussianBlur(0.7))
 
 
-def road(img, path, rng):
-    """路：外缘淡墨晕开，路面是压实的土色，加零星的碎点。"""
-    edge = ink_layer(img.size)
-    ImageDraw.Draw(edge).line(path, fill=110, width=78, joint="curve")
-    img = apply_ink(img, edge.filter(ImageFilter.GaussianBlur(9)), (120, 100, 70), 0.75)
-    surface = ink_layer(img.size)
-    ImageDraw.Draw(surface).line(path, fill=255, width=58, joint="curve")
-    surface = surface.filter(ImageFilter.GaussianBlur(2.5))
-    img = apply_ink(img, surface, (214, 196, 152))
-    dots = ink_layer(img.size)
+def noise_field(size, scale, seed):
+    """0–1 的低频噪声场（scale 是起伏的大致像素尺度）。"""
+    rng = np.random.default_rng(seed)
+    w, h = size
+    small = rng.random((max(h // scale, 2) + 2, max(w // scale, 2) + 2)).astype(np.float32)
+    big = Image.fromarray((small * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
+    return np.array(big, np.float32) / 255.0
+
+
+def resample(pts, step):
+    """按弧长每 step 像素取一点，返回 [(x, y, 弧长)]。"""
+    out = [(pts[0][0], pts[0][1], 0.0)]
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        (ax, ay), (bx, by) = pts[i], pts[i + 1]
+        d = math.dist((ax, ay), (bx, by))
+        k = max(1, int(d / step))
+        for j in range(1, k + 1):
+            out.append((ax + (bx - ax) * j / k, ay + (by - ay) * j / k, acc + d * j / k))
+        acc += d
+    return out
+
+
+def band(size, pts, width_at, step=5):
+    """沿折线画一条宽度逐点变化的带子（一串圆），width_at(弧长, 0–1 位置) → 宽度。"""
+    m = ink_layer(size)
+    d = ImageDraw.Draw(m)
+    samples = resample(pts, step)
+    total = samples[-1][2] or 1.0
+    for x, y, s_ in samples:
+        r = width_at(s_, s_ / total) / 2.0
+        d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    return m
+
+
+def brush_edge(mask, seed, width=5, scale=60, fine=9):
+    """边缘的干笔：沿边一圈，浓淡由两层不同尺度的噪声连续调制（大处时有时无、细处飞白），不成等距虚线。"""
+    edge = np.clip(np.array(mask.filter(ImageFilter.MaxFilter(width)), np.int16) - np.array(mask, np.int16), 0, 255).astype(np.float32)
+    big = np.clip((noise_field(mask.size, scale, seed) - 0.42) * 2.6, 0, 1)
+    small = 0.45 + 0.55 * noise_field(mask.size, fine, seed + 1)
+    return Image.fromarray((edge * big * small).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.9))
+
+
+def ragged(mask, seed, scale=14, amount=0.38, soft=1.6):
+    """把带子的边弄毛：模糊后加噪声再取阈值，边缘像干笔擦出来的。"""
+    arr = np.array(mask.filter(ImageFilter.GaussianBlur(4)), np.float32) / 255.0
+    n = noise_field(mask.size, scale, seed)
+    arr = np.clip((arr + (n - 0.5) * amount - 0.5) * 6 + 0.5, 0, 1)
+    return Image.fromarray((arr * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(soft))
+
+
+def road(img, path, rng, seed=0, water=None):
+    """土路：比纸色略深的淡土色，深浅斑驳、宽窄随路变化、边缘毛糙地融进地里；
+    路面两道若隐若现的车辙，路边偶尔几笔干笔。不描整圈墨边，靠颜色和质感看出是路。"""
+    size = img.size
+    ph1, ph2 = rng.uniform(0, 6.3), rng.uniform(0, 6.3)
+    width = lambda s_, t: 62 + 9 * math.sin(s_ / 210 + ph1) + 5 * math.sin(s_ / 67 + ph2)
+    core = ragged(band(size, path, width), seed + 1)
+    if water is not None:
+        # 浅滩：路没进水里，只在水下隐约看得见
+        wet = 1.0 - 0.8 * np.array(water.filter(ImageFilter.GaussianBlur(6)), np.float32) / 255.0
+        core = Image.fromarray((np.array(core, np.float32) * wet).astype(np.uint8))
+    # 路肩：更宽、更淡的一圈土色，把路和草地之间过渡开
+    shoulder = band(size, path, lambda s_, t: width(s_, t) + 34).filter(ImageFilter.GaussianBlur(14))
+    if water is not None:
+        shoulder = Image.fromarray((np.array(shoulder, np.float32) * wet).astype(np.uint8))
+    img = apply_ink(img, shoulder, (206, 190, 150), 0.32)
+    tone = 0.55 + 0.35 * noise_field(size, 70, seed + 2)
+    alpha = Image.fromarray((np.array(core, np.float32) * tone).astype(np.uint8))
+    img = apply_ink(img, alpha, (214, 194, 148))
+    # 路面颗粒
+    dots = ink_layer(size)
     d = ImageDraw.Draw(dots)
-    sm = np.array(surface)
-    for _ in range(9000):
-        x, y = rng.uniform(0, img.size[0] - 1), rng.uniform(0, img.size[1] - 1)
-        if sm[int(y), int(x)] > 200:
-            r = rng.uniform(0.8, 2.2)
-            d.ellipse([x - r, y - r, x + r, y + r], fill=rng.randint(40, 90))
-    img = apply_ink(img, dots, (120, 100, 70))
-    # 路缘的干笔：两侧断续的墨线
-    rim = ink_layer(img.size)
-    ImageDraw.Draw(rim).line(path, fill=255, width=62, joint="curve")
-    inner = ink_layer(img.size)
-    ImageDraw.Draw(inner).line(path, fill=255, width=56, joint="curve")
-    rim_arr = np.clip(np.array(rim, np.int16) - np.array(inner, np.int16), 0, 255).astype(np.uint8)
-    noise = (np.random.default_rng(3).random(rim_arr.shape) > 0.35).astype(np.uint8)
-    rim_img = Image.fromarray(rim_arr * noise).filter(ImageFilter.GaussianBlur(0.8))
-    return apply_ink(img, rim_img, INK, 0.55)
+    cm = np.array(core)
+    for _ in range(6000):
+        x, y = rng.uniform(0, size[0] - 1), rng.uniform(0, size[1] - 1)
+        if cm[int(y), int(x)] > 180:
+            r = rng.uniform(0.7, 1.8)
+            d.ellipse([x - r, y - r, x + r, y + r], fill=rng.randint(30, 70))
+    img = apply_ink(img, dots, (130, 110, 78))
+    # 车辙：两道断续的细线
+    ruts = ink_layer(size)
+    dr = ImageDraw.Draw(ruts)
+    sm = resample(path, 6)
+    gate = noise_field(size, 40, seed + 3)
+    for side in (-11, 11):
+        seg = []
+        for i in range(1, len(sm) - 1):
+            (x0, y0, _a), (x1, y1, _b) = sm[i - 1], sm[i + 1]
+            ln = math.hypot(x1 - x0, y1 - y0) or 1
+            x, y = sm[i][0] - (y1 - y0) / ln * side, sm[i][1] + (x1 - x0) / ln * side
+            if 0 <= x < size[0] and 0 <= y < size[1] and gate[int(y), int(x)] > 0.45:
+                seg.append((x, y))
+            else:
+                if len(seg) > 2:
+                    dr.line(seg, fill=110, width=2)
+                seg = []
+        if len(seg) > 2:
+            dr.line(seg, fill=110, width=2)
+    img = apply_ink(img, ruts.filter(ImageFilter.GaussianBlur(1.2)), (150, 128, 92), 0.6)
+    # 路边干笔：零星几段，不连成线
+    return apply_ink(img, brush_edge(core, seed + 4, width=3, scale=90), INK, 0.28)
+
+
+def edge_tufts(size, path, rng, count, water=None):
+    """路边的草：长到路肩上，让路和草地连在一起。"""
+    layer = ink_layer(size)
+    d = ImageDraw.Draw(layer)
+    sm = resample(path, 9)
+    for _ in range(count):
+        i = rng.randrange(1, len(sm) - 1)
+        (x0, y0, _a), (x1, y1, _b) = sm[i - 1], sm[i + 1]
+        ln = math.hypot(x1 - x0, y1 - y0) or 1
+        off = rng.choice((-1, 1)) * rng.uniform(30, 46)
+        x, y = sm[i][0] - (y1 - y0) / ln * off, sm[i][1] + (x1 - x0) / ln * off
+        if water is not None and 0 <= x < size[0] and 0 <= y < size[1] and water.getpixel((int(x), int(y))) > 20:
+            continue
+        for k in range(rng.randint(3, 5)):
+            dx = (k - 2) * 4
+            d.line([(x + dx, y), (x + dx * 1.6 + rng.uniform(-3, 3), y - rng.uniform(9, 18))], fill=140, width=2)
+    return layer.filter(ImageFilter.GaussianBlur(0.5))
 
 
 def platforms(img, slots, rng):
@@ -312,17 +406,53 @@ def vignette(img):
     return Image.composite(img, dark, m)
 
 
-def draw_river(d, pts, width, extra=0, fill=255):
-    """河道：从上游到下游由 0.75 倍渐宽到 1.25 倍，逐段画、接头处补圆。"""
-    total = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)) or 1
-    acc = 0.0
-    for i in range(len(pts) - 1):
-        t = acc / total
-        w = width * (0.75 + 0.5 * t) + extra
-        d.line([pts[i], pts[i + 1]], fill=fill, width=int(w))
-        x, y = pts[i + 1]
-        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=fill)
-        acc += math.dist(pts[i], pts[i + 1])
+def river_width_fn(width, seed, extra=0):
+    """河宽：上游窄、下游宽，沿途还忽宽忽窄（两组不同波长的起伏）。画背景和算涉水路段共用。"""
+    r = random.Random(seed)
+    ph1, ph2 = r.uniform(0, 6.3), r.uniform(0, 6.3)
+
+    def w(s_, t):
+        return width * (0.7 + 0.6 * t) * (1 + 0.42 * math.sin(s_ / 300 + ph1) + 0.18 * math.sin(s_ / 97 + ph2)) + extra
+
+    return w
+
+
+def river_band(size, pts, width, seed, extra=0):
+    """河道：宽度见 river_width_fn，边缘毛糙。"""
+    return ragged(band(size, pts, river_width_fn(width, seed, extra)), seed + 7, scale=18, amount=0.3)
+
+
+def ford_spans(path, rivers, width, seed, step=5.0):
+    """路线（已圆角）落在河里的路段，按沿路距离返回 [(起, 终)]。和 river_band 用同一套宽度，画面和玩法一致。"""
+    river_pts = []
+    for k, r in enumerate(rivers):
+        w = river_width_fn(width, seed + k)
+        sm = resample(r, step)
+        total = sm[-1][2] or 1.0
+        for x, y, s_ in sm:
+            river_pts.append((x, y, w(s_, s_ / total) / 2.0))
+    if not river_pts:
+        return []
+    rp = np.array(river_pts, np.float32)
+    spans, start, last = [], None, 0.0
+    for x, y, s_ in resample(path, step):
+        wet = bool(np.any((rp[:, 0] - x) ** 2 + (rp[:, 1] - y) ** 2 < rp[:, 2] ** 2))
+        if wet and start is None:
+            start = s_
+        if not wet and start is not None:
+            spans.append((start, last))
+            start = None
+        last = s_
+    if start is not None:
+        spans.append((start, last))
+    # 合并相隔很近的、去掉擦边的小段
+    merged = []
+    for a_, b_ in spans:
+        if merged and a_ - merged[-1][1] < 20:
+            merged[-1] = (merged[-1][0], b_)
+        else:
+            merged.append((a_, b_))
+    return [(round(a_), round(b_)) for a_, b_ in merged if b_ - a_ >= 15]
 
 
 def reeds(size, water, avoid, rng):
@@ -355,16 +485,18 @@ def reeds(size, water, avoid, rng):
     return layer.filter(ImageFilter.GaussianBlur(0.5))
 
 
-def water_bodies(img, m, near, rng):
-    """海、湖、河：淡青晕染 + 墨线水纹；干涸的河床只画浅土色和龟裂。返回 (图, 水面掩膜)。"""
+WATER_LIGHT = (176, 196, 196)
+WATER_DEEP = (112, 140, 146)
+
+
+def water_bodies(img, m, near, rng, seed=0):
+    """海、湖、河：淡墨青色晕染（中间深、近岸浅）+ 毛糙的淡墨岸线；
+    河里是几道顺着水流的细墨线，湖里是零星的短波纹，海用淡淡的海水纹。
+    干涸的河床只画灰白龟裂。返回 (图, 水面掩膜)。"""
     size = img.size
-    water = ink_layer(size)
-    dw = ImageDraw.Draw(water)
-    for poly in m["seas"] + m["lakes"]:
-        dw.polygon(poly, fill=255)
     river = ink_layer(size)
-    for r in m["rivers"]:
-        draw_river(ImageDraw.Draw(river), r, m["river_width"])
+    for k, r in enumerate(m["rivers"]):
+        river = Image.fromarray(np.maximum(np.array(river), np.array(river_band(size, r, m["river_width"], seed + k))))
     if m["dry"]:
         # 干河床：灰白的淤泥龟裂成一块块，和土黄、光滑的路面一眼分得开
         bed = river.filter(ImageFilter.GaussianBlur(5))
@@ -390,45 +522,66 @@ def water_bodies(img, m, near, rng):
         img = apply_ink(img, cracks, (96, 92, 84), 0.7)
         # 河岸干笔
         bank = ink_layer(size)
-        for r in m["rivers"]:
-            draw_river(ImageDraw.Draw(bank), r, m["river_width"], extra=8)
+        for k, r in enumerate(m["rivers"]):
+            bank = Image.fromarray(np.maximum(np.array(bank), np.array(river_band(size, r, m["river_width"], seed + k, extra=8))))
         edge = np.clip(np.array(bank, np.int16) - rv, 0, 255).astype(np.uint8)
         noise = (np.random.default_rng(5).random(edge.shape) > 0.45).astype(np.uint8)
         img = apply_ink(img, Image.fromarray(edge * noise).filter(ImageFilter.GaussianBlur(0.8)), INK, 0.5)
         return img, river
-    water = Image.fromarray(np.maximum(np.array(water), np.array(river)))
-    img = apply_ink(img, water.filter(ImageFilter.GaussianBlur(10)), WATER, 0.42)
-    # 水边一道淡墨岸线
-    bank = water.filter(ImageFilter.MaxFilter(9))
-    edge = np.clip(np.array(bank, np.int16) - np.array(water, np.int16), 0, 255).astype(np.uint8)
-    img = apply_ink(img, Image.fromarray(edge).filter(ImageFilter.GaussianBlur(1.5)), INK, 0.35)
-    img = apply_ink(img, waves(size, near, rng, water), WATER_LINE, 0.55)
-    return img, water
-
-
-def bridges(img, path, water):
-    """河从路下穿过的地方：路面换成木板，两侧加栏杆。"""
-    wv = np.array(water)
-    planks, rails = ink_layer(img.size), ink_layer(img.size)
-    dp, dr = ImageDraw.Draw(planks), ImageDraw.Draw(rails)
-    found = False
-    for i in range(1, len(path) - 1):
-        (x0, y0), (x1, y1) = path[i - 1], path[i + 1]
-        x, y = path[i]
-        if not (0 <= x < img.size[0] and 0 <= y < img.size[1]) or wv[int(y), int(x)] < 128:
+    lakes = ink_layer(size)
+    for k, poly in enumerate(m["lakes"]):
+        one = ink_layer(size)
+        ImageDraw.Draw(one).polygon(poly, fill=255)
+        lakes = Image.fromarray(np.maximum(np.array(lakes), np.array(ragged(one, seed + 20 + k, scale=22, amount=0.25))))
+    sea = ink_layer(size)
+    for poly in m["seas"]:
+        ImageDraw.Draw(sea).polygon(poly, fill=255)
+    sea = ragged(sea, seed + 30, scale=26, amount=0.2)
+    water = Image.fromarray(np.maximum.reduce([np.array(river), np.array(lakes), np.array(sea)]))
+    # 晕染：整片浅、深处再叠一层（越远离岸越深）
+    img = apply_ink(img, water.filter(ImageFilter.GaussianBlur(6)), WATER_LIGHT, 0.55)
+    depth = np.array(water.filter(ImageFilter.MinFilter(15)).filter(ImageFilter.GaussianBlur(14)), np.float32)
+    depth *= 0.55 + 0.45 * noise_field(size, 90, seed + 31)
+    img = apply_ink(img, Image.fromarray(depth.astype(np.uint8)), WATER_DEEP, 0.38)
+    # 岸线：断续的淡墨
+    img = apply_ink(img, brush_edge(water, seed + 32, width=5, scale=70), INK, 0.45)
+    # 河里顺流的细墨线
+    lines = ink_layer(size)
+    dl = ImageDraw.Draw(lines)
+    rv = np.array(river)
+    for r in m["rivers"]:
+        sm = resample(r, 8)
+        if len(sm) < 4:
             continue
-        found = True
-        dx, dy = x1 - x0, y1 - y0
-        ln = math.hypot(dx, dy) or 1
-        nx, ny = -dy / ln * 34, dx / ln * 34
-        dp.line([(x - nx, y - ny), (x + nx, y + ny)], fill=255, width=7)
-        for side in (1, -1):
-            dr.line([(x + nx * side * 1.05 - dx / ln * 7, y + ny * side * 1.05 - dy / ln * 7),
-                     (x + nx * side * 1.05 + dx / ln * 7, y + ny * side * 1.05 + dy / ln * 7)], fill=255, width=5)
-    if not found:
-        return img
-    img = apply_ink(img, planks.filter(ImageFilter.GaussianBlur(0.6)), (150, 112, 70), 0.85)
-    return apply_ink(img, rails.filter(ImageFilter.GaussianBlur(0.6)), INK, 0.8)
+        for _ in range(int(sm[-1][2] / 110)):
+            i0 = rng.randrange(1, len(sm) - 2)
+            n = rng.randint(10, 34)
+            off = rng.uniform(-0.28, 0.28) * m["river_width"]
+            seg = []
+            for i in range(i0, min(i0 + n, len(sm) - 1)):
+                (x0, y0, _a), (x1, y1, _b) = sm[i - 1], sm[i + 1]
+                ln = math.hypot(x1 - x0, y1 - y0) or 1
+                x = sm[i][0] - (y1 - y0) / ln * (off + 3 * math.sin(i * 0.5))
+                y = sm[i][1] + (x1 - x0) / ln * (off + 3 * math.sin(i * 0.5))
+                if 0 <= x < size[0] and 0 <= y < size[1] and rv[int(y), int(x)] > 200:
+                    seg.append((x, y))
+            if len(seg) > 3:
+                dl.line(seg, fill=255, width=2)
+    img = apply_ink(img, lines.filter(ImageFilter.GaussianBlur(0.7)), (70, 96, 100), 0.45)
+    # 湖面零星短波纹
+    ripples = ink_layer(size)
+    dp = ImageDraw.Draw(ripples)
+    lv = np.array(lakes)
+    ys, xs = np.nonzero(lv > 220)
+    for _ in range(min(len(xs) // 2500, 120)):
+        k = rng.randrange(len(xs))
+        x, y = float(xs[k]), float(ys[k])
+        w_ = rng.uniform(26, 60)
+        dp.arc([x - w_, y - 6, x + w_, y + 6], 200, 340, fill=255, width=2)
+    img = apply_ink(img, ripples.filter(ImageFilter.GaussianBlur(0.6)), (70, 96, 100), 0.4)
+    # 海：淡淡的海水纹
+    img = apply_ink(img, waves(size, near, rng, sea), WATER_LINE, 0.32)
+    return img, water
 
 
 def crossings(path, gap=320.0, near=46.0):
@@ -455,11 +608,11 @@ def overpasses(img, path):
         if len(sub) < 2:
             continue
         shadow = ink_layer(img.size)
-        ImageDraw.Draw(shadow).line([(x + 8, y + 12) for x, y in sub], fill=255, width=82, joint="curve")
-        img = apply_ink(img, shadow.filter(ImageFilter.GaussianBlur(10)), (90, 80, 64), 0.5)
+        ImageDraw.Draw(shadow).line([(x + 6, y + 10) for x, y in sub], fill=255, width=78, joint="curve")
+        img = apply_ink(img, shadow.filter(ImageFilter.GaussianBlur(12)), (110, 100, 84), 0.35)
         deck = ink_layer(img.size)
         ImageDraw.Draw(deck).line(sub, fill=255, width=64, joint="curve")
-        img = apply_ink(img, deck.filter(ImageFilter.GaussianBlur(1)), (176, 136, 88))
+        img = apply_ink(img, deck.filter(ImageFilter.GaussianBlur(1.5)), (196, 170, 128), 0.9)
         planks, rails = ink_layer(img.size), ink_layer(img.size)
         dp, dr = ImageDraw.Draw(planks), ImageDraw.Draw(rails)
         for k in range(1, len(sub) - 1, 2):
@@ -478,8 +631,8 @@ def overpasses(img, path):
                 dr.line(edge, fill=255, width=6, joint="curve")
                 for x, y in edge[::4]:
                     dr.ellipse([x - 5, y - 5, x + 5, y + 5], fill=255)
-        img = apply_ink(img, planks, (100, 72, 44), 0.7)
-        img = apply_ink(img, rails.filter(ImageFilter.GaussianBlur(0.6)), INK, 0.85)
+        img = apply_ink(img, planks, (120, 96, 66), 0.55)
+        img = apply_ink(img, rails.filter(ImageFilter.GaussianBlur(0.8)), INK, 0.6)
     return img
 
 
@@ -496,7 +649,7 @@ def build_map(m, seed):
         da.ellipse([x - 100, y - 90, x + 100, y + 130], fill=255)
     near = ink_layer((W, H))
     ImageDraw.Draw(near).line(path, fill=255, width=150, joint="curve")
-    img, water = water_bodies(img, m, near, rng)
+    img, water = water_bodies(img, m, near, rng, seed)
     if not m["dry"]:
         img = apply_ink(img, reeds((W, H), water, near, rng), (70, 84, 62), 0.75)
     # 山不压水面
@@ -519,9 +672,9 @@ def build_map(m, seed):
     grass_avoid = Image.fromarray(np.maximum(np.array(near), np.array(water)))
     img = apply_ink(img, tufts((W, H), grass_avoid, rng, int(W * H / 6500)), (70, 80, 60), 0.7)
     entry = _extend(path[:2], 900)[:2] + path[1:]
-    img = road(img, entry, rng)
-    if not m["dry"]:
-        img = bridges(img, path, water)
+    img = road(img, entry, rng, seed, None if m["dry"] else water)
+    img = apply_ink(img, edge_tufts((W, H), path, rng, int(len(path) * 1.2), water), (70, 80, 60), 0.6)
+    # 过河处是浅滩，不架桥（敌人涉水，按五行加速或受阻）；只有路线自己交叉处架桥
     img = overpasses(img, path)
     img = platforms(img, slots, rng)
     return vignette(img)

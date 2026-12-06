@@ -381,6 +381,11 @@ func _build_title_card() -> void:
 		quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		quote.custom_minimum_size = Vector2(minf(640.0, 26.0 * m.quote.length()), 0)
 		box.add_child(quote)
+	if not sim.battle.fords.is_empty():
+		var ford := _label(20, Color("2f5a63"))
+		ford.text = "涉水：水属加速 · 火属受阻 · 木属回血 · 土属无碍"
+		ford.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(ford)
 	_hud.add_child(card)
 	_title_card = card
 	_place_title_card.call_deferred()

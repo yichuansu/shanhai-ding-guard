@@ -16,6 +16,7 @@ const MAPS := [
 		"slots": [Vector2(360, 380), Vector2(720, 500), Vector2(1300, 400), Vector2(1620, 500), Vector2(1760, 240), Vector2(1480, 200), Vector2(1000, 740)],
 		"rivers": [[Vector2(-101, 848), Vector2(29, 903), Vector2(154, 866), Vector2(284, 818), Vector2(420, 798), Vector2(611, 868), Vector2(839, 839), Vector2(1062, 848), Vector2(1293, 910), Vector2(1510, 801), Vector2(1738, 835), Vector2(1867, 856), Vector2(2002, 837), Vector2(2136, 784), Vector2(2259, 832), Vector2(2299, 862)]],
 		"river_width": 64.0, "dry": false,
+		"fords": [Vector2(3906, 3994)],
 		"woods": [Vector3(2080, 760, 120), Vector3(250, 560, 130)],
 	},
 	{
@@ -33,6 +34,7 @@ const MAPS := [
 		"slots": [Vector2(380, 280), Vector2(1100, 360), Vector2(1320, 580), Vector2(1860, 520), Vector2(900, 540), Vector2(900, 860), Vector2(500, 620)],
 		"rivers": [[Vector2(2301, 756), Vector2(2171, 800), Vector2(2046, 765), Vector2(1904, 718), Vector2(1741, 767), Vector2(1600, 759), Vector2(1468, 716), Vector2(1337, 725), Vector2(1208, 781), Vector2(1066, 774), Vector2(916, 721), Vector2(767, 766), Vector2(632, 784), Vector2(495, 711), Vector2(367, 701), Vector2(234, 778), Vector2(110, 721), Vector2(-12, 653), Vector2(-98, 677)]],
 		"river_width": 58.0, "dry": false,
+		"fords": [Vector2(1439, 1532), Vector2(2149, 2189), Vector2(3783, 3883), Vector2(4491, 4533)],
 	},
 	{
 		"id": &"jingshan", "title": "景山", "region": &"jizhou", "boss": false,
@@ -64,6 +66,7 @@ const MAPS := [
 		"slots": [Vector2(520, 560), Vector2(780, 340), Vector2(1620, 460), Vector2(1680, 220), Vector2(1680, 920), Vector2(1060, 840), Vector2(800, 640), Vector2(1040, 520)],
 		"rivers": [[Vector2(1316, 339), Vector2(1352, 349), Vector2(1382, 358), Vector2(1405, 367), Vector2(1425, 376), Vector2(1444, 385), Vector2(1460, 395), Vector2(1473, 405), Vector2(1485, 416), Vector2(1497, 427), Vector2(1507, 439), Vector2(1516, 451), Vector2(1524, 464), Vector2(1531, 478), Vector2(1538, 492), Vector2(1542, 508), Vector2(1546, 522), Vector2(1549, 537), Vector2(1551, 552), Vector2(1552, 566), Vector2(1551, 580), Vector2(1550, 594), Vector2(1547, 608), Vector2(1543, 622), Vector2(1538, 635), Vector2(1532, 649), Vector2(1525, 662), Vector2(1517, 675), Vector2(1508, 688), Vector2(1498, 701), Vector2(1486, 714), Vector2(1474, 726), Vector2(1461, 738), Vector2(1447, 749), Vector2(1432, 760), Vector2(1417, 769), Vector2(1401, 778), Vector2(1384, 786), Vector2(1367, 794), Vector2(1348, 801), Vector2(1330, 807), Vector2(1310, 813), Vector2(1290, 817), Vector2(1269, 821), Vector2(1247, 825), Vector2(1225, 827), Vector2(1202, 829), Vector2(1178, 831), Vector2(1155, 831), Vector2(1132, 831), Vector2(1110, 830), Vector2(1089, 829), Vector2(1068, 826), Vector2(1047, 823), Vector2(1027, 820), Vector2(1008, 815), Vector2(989, 810), Vector2(971, 804), Vector2(953, 798), Vector2(936, 791), Vector2(919, 783), Vector2(903, 774), Vector2(888, 765), Vector2(872, 755), Vector2(859, 745), Vector2(846, 734), Vector2(834, 723), Vector2(823, 711), Vector2(814, 699), Vector2(805, 687), Vector2(798, 674), Vector2(792, 661), Vector2(787, 647), Vector2(783, 634), Vector2(780, 619), Vector2(778, 605), Vector2(777, 589), Vector2(777, 574), Vector2(779, 558), Vector2(781, 542), Vector2(785, 526), Vector2(790, 511), Vector2(796, 496), Vector2(803, 482), Vector2(812, 469), Vector2(822, 456), Vector2(833, 443), Vector2(845, 432), Vector2(858, 420), Vector2(873, 409), Vector2(889, 399), Vector2(906, 390), Vector2(924, 380), Vector2(943, 372), Vector2(964, 364), Vector2(986, 356), Vector2(1008, 350), Vector2(1030, 344), Vector2(1052, 338), Vector2(1073, 334), Vector2(1095, 330), Vector2(1117, 328), Vector2(1139, 326), Vector2(1161, 324), Vector2(1184, 324), Vector2(1209, 325), Vector2(1235, 327), Vector2(1262, 330), Vector2(1295, 335), Vector2(1333, 343), Vector2(1389, 355), Vector2(1500, 380), Vector2(1316, 339)], [Vector2(1567, 637), Vector2(1690, 684), Vector2(1791, 763), Vector2(1928, 859), Vector2(2094, 838), Vector2(2215, 903), Vector2(2298, 925)]],
 		"river_width": 46.0, "dry": false,
+		"fords": [Vector2(2205, 2230), Vector2(3684, 3850)],
 		"peaks": [Vector4(1150, 640, 300, 170)],
 	},
 	{
@@ -627,6 +630,7 @@ func _maps() -> Array[BattleMapDef]:
 			m.seas.append(PackedVector2Array(l))
 		m.woods = PackedVector3Array(d.get("woods", []))
 		m.peaks = PackedVector4Array(d.get("peaks", []))
+		m.fords = PackedVector2Array(d.get("fords", []))
 		out.append(m)
 	return out
 

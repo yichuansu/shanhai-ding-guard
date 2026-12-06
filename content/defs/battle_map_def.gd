@@ -26,6 +26,8 @@ extends Resource
 @export var woods: PackedVector3Array = PackedVector3Array()
 ## 指定的山：x, y（山脚中点）, 宽, 高
 @export var peaks: PackedVector4Array = PackedVector4Array()
+## 路线涉水的路段：每项 (起点, 终点)，是沿圆角后路线的距离。由设计工具按画背景时同一套河宽算出，和画面一致。
+@export var fords: PackedVector2Array = PackedVector2Array()
 
 
 func display_name() -> String:

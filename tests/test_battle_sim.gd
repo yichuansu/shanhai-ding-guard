@@ -156,3 +156,42 @@ func _effect(trigger: StringName, op: StringName, amount: float, duration: int =
 	e.amount = amount
 	e.duration_ticks = duration
 	return e
+
+
+## 走完一条全程涉水的直路要几拍（没有我方异兽，敌人一路走到鼎）
+func _ticks_to_leak(element: StringName, fords: bool) -> int:
+	var foe := Fixtures.beast(&"foe", element, 100, 100.0)
+	var battle := Fixtures.straight_battle(&"foe")
+	if fords:
+		battle.fords = PackedVector2Array([Vector2(0, 1000)])
+	var sim := BattleSim.create(battle, Fixtures.library([foe]), ElementChart.new(), Fixtures.setup([] as Array[StringName]))
+	sim.begin()
+	sim.queue_call_wave()
+	while sim.is_running() and sim.leak_log.is_empty() and sim.tick < 5000:
+		sim.step()
+	return sim.tick
+
+
+func test_fording_speed_depends_on_element() -> void:
+	var dry := _ticks_to_leak(Elements.SHUI, false)
+	check(_ticks_to_leak(Elements.SHUI, true) < dry, "水属涉水更快")
+	check(_ticks_to_leak(Elements.HUO, true) > _ticks_to_leak(Elements.JIN, true), "火属涉水比金属更慢")
+	check(_ticks_to_leak(Elements.JIN, true) > _ticks_to_leak(Elements.JIN, false), "金属涉水稍慢")
+	check_eq(_ticks_to_leak(Elements.TU, true), _ticks_to_leak(Elements.TU, false), "土属涉水不受影响")
+
+
+func test_wood_regenerates_while_fording() -> void:
+	var foe := Fixtures.beast(&"foe", Elements.MU, 100, 50.0)
+	var battle := Fixtures.straight_battle(&"foe")
+	battle.fords = PackedVector2Array([Vector2(0, 1000)])
+	var sim := BattleSim.create(battle, Fixtures.library([foe]), ElementChart.new(), Fixtures.setup([] as Array[StringName]))
+	sim.begin()
+	sim.queue_call_wave()
+	while sim.enemies.is_empty() and sim.tick < 500:
+		sim.step()
+	var e: EnemyUnit = sim.enemies[0]
+	e.hp = 50.0
+	for i in 10:
+		sim.step()
+	check(e.wading, "在浅滩上")
+	check(e.hp > 52.0, "木属涉水回血（%.1f）" % e.hp)

@@ -14,3 +14,4 @@ rivers = Array[PackedVector2Array]([PackedVector2Array(-101, 848, 29, 903, 154, 
 river_width = 64.0
 woods = PackedVector3Array(2080, 760, 120, 250, 560, 130)
 peaks = PackedVector4Array()
+fords = PackedVector2Array(3906, 3994)
