@@ -99,7 +99,7 @@ func node_type(node_id: int) -> MapNode.Type:
 
 ## 进入节点：战斗节点切到战斗场景，其余切到节点界面（集市 / 炼鼎 / 奇遇 / 祭祀）。
 func enter_node(node_id: int) -> String:
-	if run.pending_reward.size() > 0 or not run.pending_learn.is_empty():
+	if has_pending_choice():
 		get_tree().change_scene_to_file(SCENE_NODE)
 		return ""
 	if not run.enter_node(node_id):
@@ -150,9 +150,15 @@ func node_mode() -> String:
 	return ""
 
 
-## 战斗结束后：有奖励先去领，否则回路线图。
+## 有没有战后要先处理的事（领奖励、改学）。路线图和 after_battle 都用这一个判断，
+## 和节点界面的 node_mode() 一致：整局打完后不再弹改学。两边不一致会来回切场景，屏幕变空。
+func has_pending_choice() -> bool:
+	return node_mode() in ["learn", "reward"]
+
+
+## 战斗结束后：有奖励或改学要处理先去节点界面，否则回路线图。
 func after_battle() -> void:
-	if run != null and (not run.pending_reward.is_empty() or not run.pending_learn.is_empty()):
+	if has_pending_choice():
 		get_tree().change_scene_to_file(SCENE_NODE)
 	else:
 		goto_map()

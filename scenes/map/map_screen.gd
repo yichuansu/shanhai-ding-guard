@@ -60,7 +60,7 @@ func _ready() -> void:
 	start.custom_minimum_size = Vector2(280, 64)
 	start.pressed.connect(Game.goto_start)
 	bottom.add_child(start)
-	if not Game.run.pending_reward.is_empty() or not Game.run.pending_learn.is_empty():
+	if Game.has_pending_choice():
 		Game.after_battle.call_deferred()
 		return
 	_refresh()
