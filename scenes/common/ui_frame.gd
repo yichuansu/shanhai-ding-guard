@@ -61,3 +61,41 @@ static func center(c: Control, margin_x: float, margin_y: float) -> void:
 		fit.call()
 		if not c.get_viewport().size_changed.is_connected(fit):
 			c.get_viewport().size_changed.connect(fit), CONNECT_ONE_SHOT)
+
+
+## 触屏上能拖着滚动的列表：手指按在列表里的按钮上也能拖（按钮把事件往上传给滚动容器），
+## 拖动超过死区就算滚动、不触发按钮。之后动态加进来的按钮也自动处理。
+static func touch_scroll(scroll: ScrollContainer) -> void:
+	scroll.scroll_deadzone = 12
+	_pass_through(scroll)
+	scroll.child_entered_tree.connect(_on_scroll_child.bind(scroll))
+	scroll.scroll_started.connect(_cancel_presses.bind(scroll))
+
+
+## 开始拖动滚动：取消列表里按钮的按下状态，松手时不会当成点了按钮
+static func _cancel_presses(n: Node) -> void:
+	for c in n.get_children():
+		if c is BaseButton and not (c as BaseButton).disabled:
+			(c as BaseButton).disabled = true
+			(c as BaseButton).disabled = false
+		_cancel_presses(c)
+
+
+static func _on_scroll_child(_n: Node, scroll: ScrollContainer) -> void:
+	_pass_through.call_deferred(scroll)
+
+
+static func _pass_through(n: Node) -> void:
+	for c in n.get_children():
+		if c is Control and (c as Control).mouse_filter == Control.MOUSE_FILTER_STOP and not c is ScrollContainer:
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+		if not c.child_entered_tree.is_connected(_on_child_entered):
+			c.child_entered_tree.connect(_on_child_entered)
+		_pass_through(c)
+
+
+static func _on_child_entered(n: Node) -> void:
+	if n is Control and (n as Control).mouse_filter == Control.MOUSE_FILTER_STOP and not n is ScrollContainer:
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+	if not n.child_entered_tree.is_connected(_on_child_entered):
+		n.child_entered_tree.connect(_on_child_entered)

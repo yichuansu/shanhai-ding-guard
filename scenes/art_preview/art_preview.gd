@@ -41,6 +41,7 @@ func _ready() -> void:
 	back.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE)
 	var scroll := ScrollContainer.new()
 	ui.add_child(scroll)
+	UiFrame.touch_scroll(scroll)
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	scroll.offset_top = 72
 	scroll.offset_right = LIST_WIDTH
