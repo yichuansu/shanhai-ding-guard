@@ -60,7 +60,8 @@ func _ready() -> void:
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 16)
 	root.add_child(bottom)
-	_start = _button("开始", _on_start, 180)
+	_start = _button("开始", _on_start, 200)
+	_start.theme_type_variation = &"PrimaryButton"
 	bottom.add_child(_start)
 	if Game.has_active_run():
 		bottom.add_child(_button("继续当前一局", Game.goto_map, 200))
@@ -137,7 +138,7 @@ func _on_daily() -> void:
 		Game.goto_map()
 
 
-## 守鼎人卡片：按钮做底（点选），里面放分段文字，从顶部排起、避开四角的角花。
+## 守鼎人卡片：古籍宣纸立牌（选中亮朱砂青铜重框，未解锁温润灰石底高对比字），内嵌开局异兽刻本缩略图。
 func _keeper_card(id: StringName) -> Button:
 	var k: KeeperDef = Content.lib.keepers[id]
 	var unlocked := KeeperUnlocks.is_unlocked(k, Content.lib, Game.profile)
@@ -152,43 +153,81 @@ func _keeper_card(id: StringName) -> Button:
 		_selected = id
 		_level = Game.profile.max_ascension(id)
 		_refresh())
-	var color := b.get_theme_color("font_disabled_color" if not unlocked else ("font_pressed_color" if selected else "font_color"), "Button")
+	# 古籍宣纸卡片底色与清晰高对比文字，告别沉闷单调的大块土褐与看不清的灰字
+	var bg := Color("f7f2e6") if selected else (Color("efe8d8") if unlocked else Color("ded7c7"))
+	var border := Color("9c3825") if selected else (Color("7d6847") if unlocked else Color("9e9686"))
+	for state_name: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg.lightened(0.03) if state_name.begins_with("hover") and unlocked else bg
+		sb.border_color = border
+		sb.set_border_width_all(4 if selected else 2)
+		sb.border_width_top = 8 if selected else 5
+		sb.set_corner_radius_all(6)
+		b.add_theme_stylebox_override(state_name, sb)
+
+	var title_col := INK if unlocked else Color("4a453d")
+	var body_col := Color("333c38") if unlocked else Color("595348")
+	var accent_col := Color("9c3825") if selected else BRONZE
+
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 2)
+	box.add_theme_constant_override("separation", 6)
 	b.add_child(box)
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.offset_left = CARD_PAD.x
 	box.offset_right = -CARD_PAD.x
 	box.offset_top = CARD_PAD.y
 	box.offset_bottom = -CARD_PAD.y
+
 	var title := HBoxContainer.new()
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(title)
 	title.add_theme_constant_override("separation", 10)
-	# 标题行：名字、"已选"、右侧鼎劫最高等级，都不折行，省出卡片高度
-	title.add_child(_title_part(k.display_name, 26, color))
+	title.add_child(_title_part(k.display_name, 28, title_col))
 	if selected and unlocked:
-		title.add_child(_title_part("已选", 20, Color("e2c07a")))
+		title.add_child(_title_part("· 已选", 20, accent_col))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.add_child(spacer)
 	if unlocked:
-		title.add_child(_title_part("鼎劫最高 %d" % Game.profile.max_ascension(id), 18, color))
+		title.add_child(_title_part("鼎劫最高 %d" % Game.profile.max_ascension(id), 18, BRONZE))
+
+	# 开局异兽刻本缩略图展示区（让守鼎人卡片立刻有强烈视觉锚点）
+	var art_row := HBoxContainer.new()
+	art_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	art_row.add_theme_constant_override("separation", 18)
+	art_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(art_row)
+	for beast_id in k.starting_beasts:
+		var tex := BeastArt.beast_texture(beast_id)
+		if tex == null:
+			continue
+		var pic := TextureRect.new()
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.texture = tex
+		pic.custom_minimum_size = Vector2(128, 128)
+		pic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if not unlocked:
+			pic.modulate = Color(0.18, 0.2, 0.19, 0.55)
+		art_row.add_child(pic)
+
 	if unlocked:
-		box.add_child(_card_line(_trim_period(k.description), 20, color))
-		box.add_child(_card_line("技能 · %s（灵气 %d）：%s" % [k.skill.display_name, k.skill.spirit_cost, _trim_period(k.skill.description)], 20, color))
+		box.add_child(_card_line(_trim_period(k.description), 20, body_col))
+		box.add_child(_card_line("技能 · %s（灵气 %d）：%s" % [k.skill.display_name, k.skill.spirit_cost, _trim_period(k.skill.description)], 19, ACCENT))
 		for p in k.passives:
-			box.add_child(_card_line("被动 · " + _trim_period(p.description), 20, color))
+			box.add_child(_card_line("被动 · " + _trim_period(p.description), 19, body_col))
 		var names := PackedStringArray()
 		for beast in k.starting_beasts:
 			names.append(RunRules.beast_name(Content.lib, beast))
-		box.add_child(_card_line("开局 · %s · 镇鼎符 %d" % ["、".join(names), k.starting_talismans], 20, color))
+		box.add_child(_card_line("开局 · %s · 镇鼎符 %d" % ["、".join(names), k.starting_talismans], 19, BRONZE))
 	else:
-		box.add_child(_card_line("未解锁", 20, color))
-		box.add_child(_card_line(_trim_period(k.unlock_hint), 20, color))
-		box.add_child(_card_line("进度：" + KeeperUnlocks.progress_text(k, Content.lib, Game.profile), 20, color))
+		box.add_child(_card_line("尚未解锁", 22, Color("9c3825")))
+		box.add_child(_card_line(_trim_period(k.unlock_hint), 20, body_col))
+		box.add_child(_card_line("当前进度：" + KeeperUnlocks.progress_text(k, Content.lib, Game.profile), 20, BRONZE))
 	return b
 
 

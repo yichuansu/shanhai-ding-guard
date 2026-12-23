@@ -1,19 +1,21 @@
 class_name BattleView
 extends Node2D
 ## 战场绘制：只读 BattleSim，在两拍之间插值。不修改模拟状态。
-## 三层：本节点 _draw 画地面（纸、路径、鼎位、铜鼎、没美术的灰盒单位）；
-## _units 放有美术的异兽精灵（BeastSprite，按 y 排序）；_overlay 画血条、圈、飞弹、跳字等特效。
-## 有没有美术按 BeastArt 的命名约定自动判断，没有就画色块。
+## 三层：本节点 _draw 画地面（宣纸地图、青铜鼎、青石鼎位高亮、镇守古符连线、涉水波纹）；
+## _units 放异兽精灵（BeastSprite，按 y 排序）；_overlay 画古籍配色血条、五行飞弹、水墨晕染、收服金符与跳字。
 ## 打击反馈靠 sim.events 驱动。
 
 const PAPER := Color("efe9dc")
 const PATH_COLOR := Color("cdbd96")
 const SLOT_COLOR := Color("8a7f6a")
 const DING_COLOR := Color("6d5a3a")
-const CAPTURE_COLOR := Color("d4a017")
+const CAPTURE_COLOR := Color("d49a1a")
 const TEXT_DARK := Color("1c2421")
-const CRIT_COLOR := Color("ffb300")
-const SPIRIT_COLOR := Color("1f8f7a")
+const CRIT_COLOR := Color("f5b027")
+const SPIRIT_COLOR := Color("247864")
+const HP_OK := Color("3b7a57")
+const HP_LOW := Color("c44731")
+const HP_CAPTURABLE := Color("d99b1e")
 const FLASH_FRAMES := 6
 const RECOIL_TICKS := 2.0
 const FONT: Font = preload("res://assets/fonts/NotoSansSC-Subset.ttf")
@@ -30,13 +32,15 @@ var skill_aim := false
 var aim_position := Vector2.ZERO
 
 var _flashes: Dictionary = {}
-## 飘字：{text, position, color, size, life, max_life, rise}
+## 飘字：{text, position, color, size, life, max_life, rise, drift_x}
 var _popups: Array[Dictionary] = []
-## 击杀爆散：{position, color, life, max_life, radius}
+## 水墨击杀晕染：{position, color, life, max_life, radius, seed}
 var _bursts: Array[Dictionary] = []
+## 命中金石火花：{position, color, life, max_life, crit, seed}
+var _sparks: Array[Dictionary] = []
 ## 技能扩散圈：{position, radius, life}
 var _rings: Array[Dictionary] = []
-## 捕获：{from, life, max_life, color}
+## 收服金符流光：{from, ctrl, life, max_life, color}
 var _captures: Array[Dictionary] = []
 ## 毒涎飞线：{from, to, life, max_life}
 var _venoms: Array[Dictionary] = []
@@ -67,11 +71,21 @@ func on_events(events: Array[Dictionary]) -> void:
 				var hs: BeastSprite = _enemy_sprites.get(ev["enemy_id"])
 				if hs != null:
 					hs.hit()
+				var is_crit := bool(ev.get("crit", false))
+				var hit_pos: Vector2 = ev["position"] + Vector2(0, -36)
+				_sparks.append({
+					"position": hit_pos,
+					"color": CRIT_COLOR if is_crit else Color("f2ead8"),
+					"life": 0.24 if is_crit else 0.16,
+					"max_life": 0.24 if is_crit else 0.16,
+					"crit": is_crit,
+					"seed": randf() * TAU,
+				})
 				var dmg := int(round(float(ev["damage"])))
-				if bool(ev.get("crit", false)):
-					_popup("%d!" % dmg, ev["position"] + Vector2(0, -36), CRIT_COLOR, 40, 0.9, 70.0)
+				if is_crit:
+					_popup("%d!" % dmg, ev["position"] + Vector2(randf_range(-16, 16), -48), CRIT_COLOR, 38, 0.85, 68.0, randf_range(-18, 18))
 				elif dmg >= 1:
-					_popup(str(dmg), ev["position"] + Vector2(randf_range(-14, 14), -28), Color.WHITE, 26, 0.6, 50.0)
+					_popup(str(dmg), ev["position"] + Vector2(randf_range(-20, 20), -34), Color("faf4e6"), 24, 0.55, 46.0, randf_range(-14, 14))
 			"fired":
 				var fs: BeastSprite = _tower_sprites.get(ev["slot"])
 				var ft: TowerUnit = sim.towers.get(ev["slot"])
@@ -81,47 +95,58 @@ func on_events(events: Array[Dictionary]) -> void:
 							fs.attack(p.aim - ft.position)
 			"killed":
 				_killed[ev["enemy_id"]] = true
-				var col: Color = Elements.COLORS.get(ev.get("element", &"none"), Color.GRAY)
+				var col: Color = Elements.COLORS.get(ev.get("element", &"none"), Color("4a5450"))
 				var big := int(ev.get("rarity", 0)) >= BeastDef.Rarity.COMMON
-				_bursts.append({"position": ev["position"], "color": col, "life": 0.45, "max_life": 0.45, "radius": 70.0 if big else 44.0})
+				_bursts.append({
+					"position": ev["position"] + Vector2(0, -28),
+					"color": col,
+					"life": 0.55 if big else 0.42,
+					"max_life": 0.55 if big else 0.42,
+					"radius": 76.0 if big else 48.0,
+					"seed": randf() * TAU,
+				})
 				if int(ev.get("spirit", 0)) > 0:
-					_popup("+%d 灵" % int(ev["spirit"]), ev["position"] + Vector2(0, 10), SPIRIT_COLOR, 22, 0.8, 40.0)
+					_popup("+%d 灵" % int(ev["spirit"]), ev["position"] + Vector2(randf_range(-26, 26), -6), SPIRIT_COLOR, 21, 0.75, 36.0, randf_range(-16, 16))
 			"captured":
-				_captures.append({"from": ev["position"], "life": 0.8, "max_life": 0.8, "color": CAPTURE_COLOR})
-				_popup("收服！", ev["position"] + Vector2(0, -50), CAPTURE_COLOR, 44, 1.2, 60.0)
+				var ding_pos := sim.path.points[sim.path.points.size() - 1]
+				var from: Vector2 = ev["position"] + Vector2(0, -40)
+				var mid := from.lerp(ding_pos, 0.5) + Vector2(0, -180.0)
+				_captures.append({"from": from, "ctrl": mid, "life": 0.9, "max_life": 0.9, "color": CAPTURE_COLOR})
+				_popup("收服！", ev["position"] + Vector2(0, -64), CAPTURE_COLOR, 42, 1.25, 62.0, 0.0)
 			"leaked":
-				_ding_flash = 0.5
-				_popup("-%d" % int(ev["damage"]), ev["position"] + Vector2(0, -70), Color("e53935"), 48, 1.0, 50.0)
+				_ding_flash = 0.55
+				_popup("-%d" % int(ev["damage"]), ev["position"] + Vector2(0, -76), Color("c43b2b"), 46, 1.0, 52.0, 0.0)
 			"skill":
-				_rings.append({"position": ev["position"], "radius": maxf(float(ev["radius"]), 80.0), "life": 0.5})
+				_rings.append({"position": ev["position"], "radius": maxf(float(ev["radius"]), 80.0), "life": 0.55})
 			"upgraded":
 				var t: TowerUnit = sim.towers.get(ev["slot"])
 				if t != null:
-					_popup("Lv.%d" % int(ev["level"]), t.position + Vector2(0, -60), CAPTURE_COLOR, 34, 1.0, 50.0)
+					_rings.append({"position": t.position, "radius": 84.0, "life": 0.45})
+					_popup("Lv.%d" % int(ev["level"]), t.position + Vector2(0, -64), CAPTURE_COLOR, 34, 1.0, 50.0, 0.0)
 			"wave_called":
 				if int(ev["bonus"]) > 0:
-					_popup("提前召唤 +%d 灵" % int(ev["bonus"]), sim.path.points[0] + Vector2(-60, 60), SPIRIT_COLOR, 30, 1.4, 40.0)
+					_popup("提前召唤 +%d 灵" % int(ev["bonus"]), sim.path.points[0] + Vector2(-60, 60), SPIRIT_COLOR, 28, 1.3, 40.0, 0.0)
 			"towers_stunned":
 				for slot: int in ev["slots"]:
 					var st: TowerUnit = sim.towers.get(slot)
 					if st != null:
-						_venoms.append({"from": ev["position"], "to": st.position, "life": 0.5, "max_life": 0.5})
-						_popup("毒涎！", st.position + Vector2(0, -60), Color("8e24aa"), 32, 1.0, 40.0)
+						_venoms.append({"from": ev["position"] + Vector2(0, -60), "to": st.position + Vector2(0, -30), "life": 0.55, "max_life": 0.55})
+						_popup("毒涎！", st.position + Vector2(0, -64), Color("7b2c8f"), 30, 1.0, 42.0, 0.0)
 			"spirit_drained":
 				if int(ev["amount"]) > 0:
-					_popup("大疫！灵气 -%d" % int(ev["amount"]), ev["position"] + Vector2(0, -90), Color("8e24aa"), 36, 1.2, 50.0)
-					_rings.append({"position": ev["position"], "radius": 200.0, "life": 0.5})
+					_popup("大疫！灵气 -%d" % int(ev["amount"]), ev["position"] + Vector2(0, -96), Color("7b2c8f"), 34, 1.2, 50.0, 0.0)
+					_rings.append({"position": ev["position"], "radius": 200.0, "life": 0.55})
 			"summoned":
-				_popup("九首！召出 %d 只" % int(ev["count"]), ev["position"] + Vector2(0, -80), Color("e53935"), 40, 1.4, 50.0)
-				_bursts.append({"position": ev["position"], "color": Color("8e24aa"), "life": 0.6, "max_life": 0.6, "radius": 120.0})
+				_popup("九首！召出 %d 只" % int(ev["count"]), ev["position"] + Vector2(0, -86), Color("c43b2b"), 38, 1.4, 52.0, 0.0)
+				_bursts.append({"position": ev["position"] + Vector2(0, -40), "color": Color("6b267d"), "life": 0.65, "max_life": 0.65, "radius": 124.0, "seed": randf() * TAU})
 			"guard_broken":
 				var g: TowerUnit = sim.towers.get(ev["slot"])
 				if g != null:
-					_popup("溃！", g.position + Vector2(0, -60), Color("e53935"), 34, 1.0, 40.0)
+					_popup("溃！", g.position + Vector2(0, -64), Color("c43b2b"), 34, 1.0, 40.0, 0.0)
 
 
-func _popup(text: String, pos: Vector2, color: Color, size: int, life: float, rise: float) -> void:
-	_popups.append({"text": text, "position": pos, "color": color, "size": size, "life": life, "max_life": life, "rise": rise})
+func _popup(text: String, pos: Vector2, color: Color, size: int, life: float, rise: float, drift_x: float = 0.0) -> void:
+	_popups.append({"text": text, "position": pos, "color": color, "size": size, "life": life, "max_life": life, "rise": rise, "drift_x": drift_x})
 
 
 func _process(delta: float) -> void:
@@ -130,11 +155,12 @@ func _process(delta: float) -> void:
 		_flashes[id] -= 1
 		if _flashes[id] <= 0:
 			_flashes.erase(id)
-	for list: Array in [_popups, _bursts, _rings, _captures, _venoms]:
+	for list: Array in [_popups, _bursts, _sparks, _rings, _captures, _venoms]:
 		for item: Dictionary in list:
 			item["life"] -= delta
 	_popups = _popups.filter(func(p: Dictionary) -> bool: return p["life"] > 0.0)
 	_bursts = _bursts.filter(func(b: Dictionary) -> bool: return b["life"] > 0.0)
+	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return s["life"] > 0.0)
 	_rings = _rings.filter(func(r: Dictionary) -> bool: return r["life"] > 0.0)
 	_captures = _captures.filter(func(c: Dictionary) -> bool: return c["life"] > 0.0)
 	_venoms = _venoms.filter(func(v: Dictionary) -> bool: return v["life"] > 0.0)
@@ -241,7 +267,6 @@ func _draw() -> void:
 	var bg := BeastArt.map_background(sim.battle.map_id)
 	draw_rect(Rect2(Vector2(-1200, -800), Vector2(4800, 2700)), PAPER)
 	if bg != null:
-		# 背景自带路面和鼎位石台；镜像的地图绕地图中线左右翻转
 		var rect := BeastArt.map_background_rect(bg)
 		if sim.battle.mirrored:
 			draw_set_transform(Vector2(rect.size.x - 2.0 * BeastArt.MAP_BLEED.x, 0), 0.0, Vector2(-1, 1))
@@ -256,33 +281,102 @@ func _draw() -> void:
 	_draw_enemy_bodies(a)
 
 
-## 叠在单位精灵上面的一层：塔的等级与状态、敌人血条与圈、飞弹、特效、跳字。
+## 叠在单位精灵上面的一层：塔的等级与状态、敌人血条与圈、五行飞弹、水墨特效、跳字。
 func _draw_overlay() -> void:
 	if sim == null:
 		return
 	var a := clock.alpha() if clock != null else 1.0
 	_draw_tower_marks()
 	_draw_enemy_marks(a)
+	_draw_projectiles(a)
+	_draw_effects()
+
+
+func _draw_projectiles(a: float) -> void:
+	var o := _overlay
 	for p in sim.projectiles:
-		var col: Color = Elements.COLORS.get(p.element, Color.GRAY)
+		var col: Color = Elements.COLORS.get(p.element, Color("5a6460"))
 		var pos := p.prev_position.lerp(p.position, a)
 		var dir := (p.position - p.prev_position)
-		if dir.length() > 0.1:
-			_overlay.draw_line(pos - dir.normalized() * 22.0, pos, Color(col, 0.45), 6.0 if p.crit else 4.0)
-		_overlay.draw_circle(pos, 11.0 if p.crit else 8.0, CRIT_COLOR if p.crit else col.darkened(0.2))
-	_draw_effects()
+		var fwd := dir.normalized() if dir.length() > 0.1 else Vector2.RIGHT
+		var perp := Vector2(-fwd.y, fwd.x)
+		var scale := 1.35 if p.crit else 1.0
+		var main_col := CRIT_COLOR if p.crit else col
+
+		# 柔和墨色/五行拖尾
+		var tail_len := 28.0 * scale
+		o.draw_line(pos - fwd * tail_len, pos, Color(main_col, 0.25), 7.5 * scale, true)
+		o.draw_line(pos - fwd * (tail_len * 0.65), pos, Color(main_col, 0.65), 4.0 * scale, true)
+
+		# 按五行差异化绘形：火流焰、水墨滴、木青叶、金锐矢、土方印
+		match p.element:
+			&"huo":
+				var pts := PackedVector2Array([
+					pos + fwd * (11.0 * scale),
+					pos - fwd * (4.0 * scale) + perp * (6.5 * scale),
+					pos - fwd * (12.0 * scale),
+					pos - fwd * (4.0 * scale) - perp * (6.5 * scale),
+				])
+				o.draw_colored_polygon(pts, main_col)
+				o.draw_circle(pos + fwd * (2.0 * scale), 4.2 * scale, Color("fff3cc"))
+			&"mu":
+				var pts := PackedVector2Array([
+					pos + fwd * (12.0 * scale),
+					pos + perp * (5.5 * scale),
+					pos - fwd * (10.0 * scale),
+					pos - perp * (5.5 * scale),
+				])
+				o.draw_colored_polygon(pts, main_col)
+				o.draw_polyline(pts, Color("1c2421", 0.7), 1.8, true)
+			&"jin":
+				var pts := PackedVector2Array([
+					pos + fwd * (14.0 * scale),
+					pos - fwd * (5.0 * scale) + perp * (4.5 * scale),
+					pos - fwd * (2.0 * scale),
+					pos - fwd * (5.0 * scale) - perp * (4.5 * scale),
+				])
+				o.draw_colored_polygon(pts, Color("f4f1e6") if not p.crit else CRIT_COLOR)
+				o.draw_polyline(pts, Color("1c2421", 0.85), 2.0, true)
+			&"tu":
+				var r := 7.0 * scale
+				var pts := PackedVector2Array([
+					pos + fwd * r + perp * r * 0.75,
+					pos - fwd * r + perp * r * 0.75,
+					pos - fwd * r - perp * r * 0.75,
+					pos + fwd * r - perp * r * 0.75,
+				])
+				o.draw_colored_polygon(pts, main_col)
+				o.draw_polyline(pts, Color("1c2421", 0.8), 2.0, true)
+			_:
+				# 水属或无属：墨青水滴
+				o.draw_circle(pos, 7.2 * scale, Color("1c2421", 0.85))
+				o.draw_circle(pos, 5.6 * scale, main_col.lightened(0.18))
+				o.draw_circle(pos + fwd * (1.5 * scale) - perp * (1.2 * scale), 2.2 * scale, Color("e8f2f5", 0.85))
 
 
 func _draw_ding() -> void:
 	var ding_pos := sim.path.points[sim.path.points.size() - 1]
 	var tex := BeastArt.prop_texture("ding")
+	var hp_ratio := clampf(float(sim.ding_hp) / maxf(float(sim.ding_max), 1.0), 0.0, 1.0)
+	# 铜鼎底座淡青铜护印光晕（低血量转为朱砂警示脉冲）
+	var aura_col := Color("9c6a27") if hp_ratio > 0.35 else Color("c43b2b")
+	var pulse := 0.5 + 0.5 * sin(_time * (2.2 if hp_ratio > 0.35 else 6.0))
+	draw_set_transform(ding_pos + Vector2(0, 44), 0.0, Vector2(1.0, 0.38))
+	draw_circle(Vector2.ZERO, 86.0, Color(aura_col, 0.12 + 0.06 * pulse))
+	draw_arc(Vector2.ZERO, 76.0, 0.0, TAU, 48, Color(aura_col, 0.35 + 0.2 * pulse), 3.0)
+	draw_set_transform(Vector2.ZERO)
+
 	if tex != null:
-		var h := 150.0 * (1.0 + _ding_flash * 0.25)
+		var h := 162.0 * (1.0 + _ding_flash * 0.22)
 		var w := h * tex.get_width() / tex.get_height()
-		var tint := Color.WHITE.lerp(Color(1.0, 0.45, 0.4), _ding_flash * 1.6)
-		draw_texture_rect(tex, Rect2(ding_pos - Vector2(w / 2.0, h * 0.62), Vector2(w, h)), false, tint)
-		draw_string_outline(FONT, ding_pos + Vector2(-60, 90), "鼎 %d" % maxi(sim.ding_hp, 0), HORIZONTAL_ALIGNMENT_CENTER, 120, 28, 6, Color(0, 0, 0, 0.6))
-		draw_string(FONT, ding_pos + Vector2(-60, 90), "鼎 %d" % maxi(sim.ding_hp, 0), HORIZONTAL_ALIGNMENT_CENTER, 120, 28, Color.WHITE)
+		var tint := Color.WHITE.lerp(Color(1.0, 0.42, 0.36), _ding_flash * 1.5)
+		draw_texture_rect(tex, Rect2(ding_pos - Vector2(w / 2.0, h * 0.65), Vector2(w, h)), false, tint)
+		# 古籍青铜底牌显示鼎耐久
+		var tag := "鼎 %d" % maxi(sim.ding_hp, 0)
+		var plate := Rect2(ding_pos + Vector2(-48, 62), Vector2(96, 32))
+		draw_rect(plate, Color(0.11, 0.14, 0.13, 0.86), true)
+		draw_rect(plate, Color("c9a25a"), false, 2.0)
+		draw_string(FONT, ding_pos + Vector2(-48, 86), tag, HORIZONTAL_ALIGNMENT_CENTER, 96, 22, Color("f6e9cc") if hp_ratio > 0.35 else Color("ff9e8a"))
 		return
 	var col := DING_COLOR.lerp(Color("e53935"), _ding_flash * 1.6)
 	var r := 50.0 + _ding_flash * 20.0
@@ -299,7 +393,13 @@ func _draw_slots() -> void:
 			draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
 		if i == selected_slot and free:
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)
-			draw_arc(pos, 50.0, 0.0, TAU, 40, Color(CAPTURE_COLOR, 0.4 + 0.6 * pulse), 3.0)
+			draw_set_transform(pos + Vector2(0, 22), 0.0, Vector2(1.0, 0.52))
+			draw_arc(Vector2.ZERO, 56.0 + pulse * 4.0, 0.0, TAU, 48, Color(CAPTURE_COLOR, 0.55 + 0.45 * pulse), 4.0)
+			draw_set_transform(Vector2.ZERO)
+		elif i == hover_slot and free:
+			draw_set_transform(pos + Vector2(0, 22), 0.0, Vector2(1.0, 0.52))
+			draw_arc(Vector2.ZERO, 54.0, 0.0, TAU, 48, Color("c9a25a", 0.55), 3.0)
+			draw_set_transform(Vector2.ZERO)
 	if selected_uid >= 0 and hover_slot >= 0 and not sim.towers.has(hover_slot):
 		var inst := sim.instance_by_uid(selected_uid)
 		if inst != null:
@@ -311,17 +411,30 @@ func _draw_slots() -> void:
 
 
 func _draw_range(center: Vector2, radius: float, col: Color) -> void:
-	draw_circle(center, radius, Color(col, 0.10))
-	draw_arc(center, radius, 0.0, TAU, 64, Color(col, 0.6), 3.0)
+	draw_circle(center, radius, Color(col, 0.09))
+	draw_arc(center, radius, 0.0, TAU, 72, Color(col, 0.62), 3.0, true)
 
 
 func _draw_guard_links() -> void:
 	for t: TowerUnit in sim.towers.values():
 		if t.is_guard and t.guard_active:
 			var block_pos := sim.path.position_at(t.block_distance)
-			var guard_col := SLOT_COLOR if t.guard_ready() else Color(0.4, 0.4, 0.4, 0.5)
-			draw_dashed_line(t.position, block_pos, guard_col, 3.0, 10.0)
-			draw_rect(Rect2(block_pos - Vector2(14, 14), Vector2(28, 28)), guard_col)
+			var ready := t.guard_ready()
+			var col := Color("9c6a27", 0.85) if ready else Color(0.45, 0.43, 0.39, 0.45)
+			var fill := Color("c9a25a", 0.22) if ready else Color(0.45, 0.43, 0.39, 0.12)
+			draw_dashed_line(t.position + Vector2(0, 18), block_pos, col, 2.5, 9.0)
+			# 古籍青铜镇石菱形符印（替代旧版灰方块）
+			var r := 16.0
+			var diamond := PackedVector2Array([
+				block_pos + Vector2(0, -r),
+				block_pos + Vector2(r, 0),
+				block_pos + Vector2(0, r),
+				block_pos + Vector2(-r, 0),
+				block_pos + Vector2(0, -r),
+			])
+			draw_colored_polygon(diamond.slice(0, 4), fill)
+			draw_polyline(diamond, col, 2.6, true)
+			draw_circle(block_pos, 4.5, col)
 
 
 ## 地面层：没有美术的塔画色块（有美术的由 BeastSprite 画）。
@@ -341,48 +454,52 @@ func _draw_tower_bodies(now: float) -> void:
 		draw_string(FONT, t.position + Vector2(-34, 12), t.def.display_name.left(1), HORIZONTAL_ALIGNMENT_CENTER, 68, int(34 * recoil), Color.WHITE)
 
 
-## 特效层：选中框、等级点、阶位、镇守血条、定身圈（不论有没有美术都画）。
+## 特效层：选中框、等级金珠、阶位、镇守血条、定身圈。
 func _draw_tower_marks() -> void:
 	var o := _overlay
 	for t: TowerUnit in sim.towers.values():
 		var top := -46.0 if not BeastArt.has_art(t.def.id) else -BeastArt.HEIGHT_BY_RARITY[BeastDef.Rarity.COMMON] * (1.0 + 0.07 * (t.level - 1)) + 16.0
 		if t.slot == selected_slot:
-			o.draw_arc(t.position, 50.0, 0.0, TAU, 40, CAPTURE_COLOR, 4.0)
+			o.draw_arc(t.position, 52.0, 0.0, TAU, 48, CAPTURE_COLOR, 3.5, true)
+		var start_x := -float(t.level - 1) * 9.0
 		for i in t.level:
-			o.draw_circle(t.position + Vector2(-16 + i * 16, top), 6.0, CAPTURE_COLOR)
+			var p := t.position + Vector2(start_x + i * 18.0, top)
+			o.draw_circle(p, 6.5, Color("1c2421", 0.85))
+			o.draw_circle(p, 4.8, CAPTURE_COLOR)
 		if t.stunned_ticks > 0:
-			o.draw_arc(t.position, 46.0, 0.0, TAU, 32, Color("8e24aa"), 5.0)
+			o.draw_arc(t.position, 46.0, 0.0, TAU, 36, Color("7b2c8f"), 4.5, true)
 		if t.instance.tier > 1:
-			o.draw_string(FONT, t.position + Vector2(20, top + 8), "★%d" % t.instance.tier, HORIZONTAL_ALIGNMENT_LEFT, 60, 20, TEXT_DARK)
+			o.draw_string_outline(FONT, t.position + Vector2(22, top + 8), "★%d" % t.instance.tier, HORIZONTAL_ALIGNMENT_LEFT, 60, 20, 4, Color("f5f1e8", 0.9))
+			o.draw_string(FONT, t.position + Vector2(22, top + 8), "★%d" % t.instance.tier, HORIZONTAL_ALIGNMENT_LEFT, 60, 20, Color("9c6a27"))
 		if t.is_guard and t.guard_active:
-			var gbar := Rect2(t.position + Vector2(-34, 40), Vector2(68, 7))
-			o.draw_rect(gbar, Color(0, 0, 0, 0.35))
+			var gbar := Rect2(t.position + Vector2(-36, 40), Vector2(72, 8))
+			o.draw_rect(gbar.grow(1.5), Color("1c2421", 0.72))
+			o.draw_rect(gbar, Color("3b352c", 0.65))
 			var ratio := 0.0 if t.guard_hp_max <= 0.0 else clampf(t.guard_hp / t.guard_hp_max, 0.0, 1.0)
-			o.draw_rect(Rect2(gbar.position, Vector2(gbar.size.x * ratio, gbar.size.y)), Color("8d6e63"))
+			o.draw_rect(Rect2(gbar.position, Vector2(gbar.size.x * ratio, gbar.size.y)), Color("b8892e"))
 
 
 func _enemy_radius(e: EnemyUnit) -> float:
 	return 44.0 if e.def.rarity == BeastDef.Rarity.BOSS else (30.0 if e.def.rarity == BeastDef.Rarity.ELITE else (26.0 if e.def.rarity == BeastDef.Rarity.COMMON else 18.0))
 
 
-## 地面层：光环、没有美术的敌人色块。
+## 地面层：涉水涟漪、首领光环、无美术灰盒兜底。
 func _draw_enemy_bodies(a: float) -> void:
 	for e in sim.enemies:
 		if not e.alive:
 			continue
 		var pos := sim.path.position_at(lerpf(e.prev_distance, e.distance, a))
 		if e.wading:
-			# 涉水：脚下两圈水纹，一圈随时间扩散
 			var ph := fmod(_time * 1.6 + float(e.id) * 0.37, 1.0)
 			draw_set_transform(pos + Vector2(0, 6), 0.0, Vector2(1.0, 0.38))
-			draw_arc(Vector2.ZERO, 32.0, 0.0, TAU, 32, Color(0.22, 0.36, 0.42, 0.75), 4.0)
-			draw_arc(Vector2.ZERO, 32.0 + 30.0 * ph, 0.0, TAU, 32, Color(0.22, 0.36, 0.42, 0.6 * (1.0 - ph)), 3.0)
+			draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 36, Color(0.22, 0.38, 0.44, 0.72), 3.5)
+			draw_arc(Vector2.ZERO, 30.0 + 32.0 * ph, 0.0, TAU, 36, Color(0.22, 0.38, 0.44, 0.55 * (1.0 - ph)), 2.5)
 			draw_set_transform(Vector2.ZERO)
 		for ab in e.def.abilities:
 			if ab.trigger == &"aura" and ab.radius > 0.0:
 				var pulse := 0.5 + 0.5 * sin(_time * 3.0)
-				draw_circle(pos, ab.radius, Color(0.56, 0.14, 0.67, 0.06 + 0.04 * pulse))
-				draw_arc(pos, ab.radius, 0.0, TAU, 64, Color(0.56, 0.14, 0.67, 0.5), 3.0)
+				draw_circle(pos, ab.radius, Color(0.48, 0.17, 0.56, 0.06 + 0.04 * pulse))
+				draw_arc(pos, ab.radius, 0.0, TAU, 64, Color(0.48, 0.17, 0.56, 0.48), 3.0, true)
 		if BeastArt.has_art(e.def.id):
 			continue
 		var radius := _enemy_radius(e)
@@ -395,7 +512,7 @@ func _draw_enemy_bodies(a: float) -> void:
 			draw_string(FONT, pos + Vector2(-radius, 9), e.def.display_name.left(1), HORIZONTAL_ALIGNMENT_CENTER, radius * 2.0, 24, Color.WHITE)
 
 
-## 特效层：血条、灼烧 / 减速 / 定身圈、"可收"。有美术时血条放在图的头顶。
+## 特效层：古籍配色血条、灼烧/减速/定身状态、金色可收符环。
 func _draw_enemy_marks(a: float) -> void:
 	var o := _overlay
 	for e in sim.enemies:
@@ -411,54 +528,126 @@ func _draw_enemy_marks(a: float) -> void:
 			top = pos.y - h
 			radius = h * 0.42
 		if e.burn_ticks > 0:
-			o.draw_arc(center, radius + 3.0, 0.0, TAU, 32, Color("ff7043"), 3.0)
+			var flicker := 0.7 + 0.3 * sin(_time * 16.0 + float(e.id))
+			o.draw_arc(center, radius + 3.0, 0.0, TAU, 32, Color("d4502a", 0.75 * flicker), 3.0, true)
 		if e.slow_ticks > 0:
-			o.draw_arc(center, radius + 7.0, 0.0, TAU, 32, Color("4fc3f7"), 2.0)
-		var bar_w := maxf(radius * 2.0, 40.0)
-		var bar := Rect2(Vector2(pos.x - bar_w / 2.0, top - 14), Vector2(bar_w, 6))
-		o.draw_rect(bar, Color(0, 0, 0, 0.35))
-		o.draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(e.hp / e.max_hp, 0.0, 1.0), bar.size.y)), Color("4caf50"))
+			o.draw_arc(center, radius + 7.0, 0.0, TAU, 32, Color("4d88a8", 0.75), 2.5, true)
+		var hp_ratio := clampf(e.hp / maxf(e.max_hp, 1.0), 0.0, 1.0)
+		var capturable := sim.can_capture(e) and sim.talismans > 0
+		var bar_w := maxf(radius * 1.9, 44.0)
+		var bar_h := 8.0 if e.def.rarity >= BeastDef.Rarity.ELITE else 6.0
+		var bar := Rect2(Vector2(pos.x - bar_w / 2.0, top - 15.0), Vector2(bar_w, bar_h))
+		o.draw_rect(bar.grow(1.5), Color("1c2421", 0.72))
+		o.draw_rect(bar, Color("2e2a24", 0.55))
+		var hp_col := HP_CAPTURABLE if capturable else (HP_LOW if hp_ratio < 0.35 else HP_OK)
+		o.draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp_ratio, bar.size.y)), hp_col)
 		if e.frozen_ticks > 0:
-			o.draw_arc(center, radius + 4.0, 0.0, TAU, 40, Color("90caf9"), 5.0)
-		if sim.can_capture(e) and sim.talismans > 0:
-			var pulse := 0.5 + 0.5 * sin(_time * 8.0)
-			o.draw_arc(center, radius + 10.0 + pulse * 4.0, 0.0, TAU, 40, CAPTURE_COLOR, 5.0)
-			o.draw_string(FONT, Vector2(pos.x - 40, top - 22), "可收", HORIZONTAL_ALIGNMENT_CENTER, 80, 22, CAPTURE_COLOR)
+			o.draw_arc(center, radius + 4.0, 0.0, TAU, 40, Color("7cb0cf", 0.88), 4.5, true)
+		if capturable:
+			var pulse := 0.5 + 0.5 * sin(_time * 7.5)
+			var cr := radius + 10.0 + pulse * 4.0
+			o.draw_arc(center, cr, 0.0, TAU, 48, Color(CAPTURE_COLOR, 0.92), 4.2, true)
+			o.draw_arc(center, cr + 5.0, 0.0, TAU, 48, Color(CAPTURE_COLOR, 0.35 * (1.0 - pulse)), 2.0, true)
+			o.draw_string_outline(FONT, Vector2(pos.x - 42, top - 23), "可收", HORIZONTAL_ALIGNMENT_CENTER, 84, 22, 5, Color("1c2421", 0.85))
+			o.draw_string(FONT, Vector2(pos.x - 42, top - 23), "可收", HORIZONTAL_ALIGNMENT_CENTER, 84, 22, Color("ffe082"))
 
 
 func _draw_effects() -> void:
+	var o := _overlay
 	var ding_pos := sim.path.points[sim.path.points.size() - 1]
+
+	# 1. 命中火花（短促金石锐刺，暴击带十字星芒）
+	for sp in _sparks:
+		var k: float = 1.0 - sp["life"] / sp["max_life"]
+		var alpha := (1.0 - k) * (1.0 - k)
+		var pos: Vector2 = sp["position"]
+		var col: Color = sp["color"]
+		var rays := 6 if bool(sp["crit"]) else 4
+		var base_len := 24.0 if bool(sp["crit"]) else 13.0
+		var s0: float = sp["seed"]
+		for i in rays:
+			var ang := s0 + TAU * float(i) / float(rays)
+			var p0 := pos + Vector2.from_angle(ang) * (base_len * 0.25 * k)
+			var p1 := pos + Vector2.from_angle(ang) * (base_len * (0.45 + 0.8 * k))
+			o.draw_line(p0, p1, Color(col, alpha), 3.2 if bool(sp["crit"]) else 2.2, true)
+
+	# 2. 水墨击杀晕染：柔和墨团扩散 + 不规则墨点与五行彩屑飞散（彻底替代生硬单色空心圆环）
 	for b in _bursts:
 		var k: float = 1.0 - b["life"] / b["max_life"]
-		var r: float = b["radius"] * (0.4 + k)
-		_overlay.draw_arc(b["position"], r, 0.0, TAU, 32, Color(b["color"], 1.0 - k), 6.0 * (1.0 - k) + 1.0)
-		for i in 6:
-			var ang := TAU * i / 6.0 + float(b["radius"])
-			_overlay.draw_circle(b["position"] + Vector2.from_angle(ang) * r * 0.9, 6.0 * (1.0 - k), Color(b["color"], 1.0 - k))
+		var fade := pow(1.0 - k, 1.4)
+		var r: float = b["radius"] * (0.32 + 0.72 * sqrt(k))
+		var pos: Vector2 = b["position"]
+		var col: Color = b["color"]
+		var sd: float = b["seed"]
+		# 中心淡墨晕染
+		o.draw_circle(pos, r * 0.58, Color(col.darkened(0.35), 0.20 * fade))
+		o.draw_circle(pos, r * 0.34, Color("1c2421", 0.24 * fade))
+		# 飞散墨点与五行彩瓣
+		for i in 8:
+			var ang := sd + TAU * float(i) / 8.0 + sin(float(i) * 2.1) * 0.25
+			var dist := r * (0.55 + 0.45 * fmod(float(i) * 0.37 + 0.2, 1.0))
+			var pt := pos + Vector2.from_angle(ang) * dist
+			var sz := (6.5 if i % 2 == 0 else 4.2) * (1.0 - k * 0.65)
+			o.draw_circle(pt, sz, Color(col if i % 2 == 0 else Color("1c2421"), 0.78 * fade))
+
+	# 3. 收服特效：原地镇鼎金符旋转扩散 + 抛物线墨金流光飞入铜鼎
 	for c in _captures:
 		var k: float = 1.0 - c["life"] / c["max_life"]
-		var eased: float = k * k
-		var pos: Vector2 = c["from"].lerp(ding_pos, eased)
-		for i in 5:
-			var trail: Vector2 = c["from"].lerp(ding_pos, maxf(eased - i * 0.05, 0.0))
-			_overlay.draw_circle(trail, 14.0 - i * 2.0, Color(0.1, 0.1, 0.1, 0.6 - i * 0.1))
-		_overlay.draw_circle(pos, 18.0, Color(c["color"], 1.0 - k * 0.5))
+		var from: Vector2 = c["from"]
+		var ctrl: Vector2 = c["ctrl"]
+		# 初始 0.4 秒原地显镇鼎方印金符
+		if k < 0.55:
+			var sk := k / 0.55
+			var sr := 26.0 + sk * 42.0
+			var sa := 1.0 - sk
+			var rot := sk * 0.7
+			var poly := PackedVector2Array()
+			for i in 5:
+				var a := rot + float(i % 4) * PI * 0.5 + PI * 0.25
+				poly.append(from + Vector2.from_angle(a) * sr)
+			o.draw_polyline(poly, Color(CAPTURE_COLOR, sa * 0.9), 3.6, true)
+		# 二次贝塞尔弧线飞入铜鼎
+		var t := k * k * (3.0 - 2.0 * k)
+		var pos := _quad_bezier(from, ctrl, ding_pos, t)
+		for i in 7:
+			var tt := maxf(t - float(i) * 0.045, 0.0)
+			var trail := _quad_bezier(from, ctrl, ding_pos, tt)
+			var tr := maxf(13.0 - float(i) * 1.6, 2.5)
+			o.draw_circle(trail, tr, Color("1c2421" if i % 2 == 1 else CAPTURE_COLOR, (0.72 - float(i) * 0.09) * (1.0 - k * 0.35)))
+		o.draw_circle(pos, 15.0, Color("ffe8a3", 1.0 - k * 0.4))
+		o.draw_circle(pos, 9.0, Color(CAPTURE_COLOR, 1.0 - k * 0.3))
+
+	# 4. 毒涎飞线
 	for v in _venoms:
 		var k: float = 1.0 - v["life"] / v["max_life"]
 		var tip: Vector2 = (v["from"] as Vector2).lerp(v["to"], minf(k * 2.0, 1.0))
-		_overlay.draw_line(v["from"], tip, Color(0.56, 0.14, 0.67, 1.0 - k), 8.0 * (1.0 - k) + 2.0)
-		_overlay.draw_circle(tip, 12.0, Color(0.56, 0.14, 0.67, 1.0 - k))
+		o.draw_line(v["from"], tip, Color(0.48, 0.17, 0.56, 1.0 - k), 7.0 * (1.0 - k) + 2.0, true)
+		o.draw_circle(tip, 11.0, Color(0.48, 0.17, 0.56, 1.0 - k))
+
+	# 5. 技能 / 升级金石震荡环
 	for r in _rings:
-		var k: float = 1.0 - r["life"] / 0.5
-		_overlay.draw_arc(r["position"], r["radius"] * (0.6 + 0.6 * k), 0.0, TAU, 48, Color(1, 0.85, 0.3, 1.0 - k), 10.0 * (1.0 - k) + 2.0)
+		var k: float = 1.0 - r["life"] / 0.55
+		var rad: float = r["radius"] * (0.45 + 0.65 * k)
+		var alpha := clampf(1.0 - k, 0.0, 1.0)
+		o.draw_arc(r["position"], rad, 0.0, TAU, 56, Color("d99b1e", alpha * 0.85), 8.0 * alpha + 2.0, true)
+		o.draw_arc(r["position"], rad * 0.84, 0.0, TAU, 48, Color("1c2421", alpha * 0.45), 2.5, true)
+
+	# 6. 技能瞄准范围圈
 	if skill_aim and sim.keeper != null and sim.keeper.skill != null and sim.keeper.skill.radius > 0.0:
-		_overlay.draw_circle(aim_position, sim.keeper.skill.radius, Color(1, 0.85, 0.3, 0.15))
-		_overlay.draw_arc(aim_position, sim.keeper.skill.radius, 0.0, TAU, 48, Color(1, 0.85, 0.3, 0.8), 3.0)
+		o.draw_circle(aim_position, sim.keeper.skill.radius, Color("d99b1e", 0.14))
+		o.draw_arc(aim_position, sim.keeper.skill.radius, 0.0, TAU, 56, Color("d99b1e", 0.85), 3.2, true)
+
+	# 7. 飘字
 	for p in _popups:
 		var k: float = 1.0 - p["life"] / p["max_life"]
-		var scale_in := 1.0 + 0.6 * clampf(1.0 - k * 6.0, 0.0, 1.0)
-		var pos: Vector2 = p["position"] + Vector2(0, -p["rise"] * k)
+		var scale_in := 1.0 + 0.5 * clampf(1.0 - k * 6.0, 0.0, 1.0)
+		var pos: Vector2 = p["position"] + Vector2(float(p.get("drift_x", 0.0)) * k, -float(p["rise"]) * k)
 		var size := int(p["size"] * scale_in)
-		var alpha := clampf(p["life"] / (p["max_life"] * 0.4), 0.0, 1.0)
-		_overlay.draw_string_outline(FONT, pos + Vector2(-120, 0), p["text"], HORIZONTAL_ALIGNMENT_CENTER, 240, size, 6, Color(0, 0, 0, 0.55 * alpha))
-		_overlay.draw_string(FONT, pos + Vector2(-120, 0), p["text"], HORIZONTAL_ALIGNMENT_CENTER, 240, size, Color(p["color"], alpha))
+		var alpha := clampf(p["life"] / (p["max_life"] * 0.42), 0.0, 1.0)
+		o.draw_string_outline(FONT, pos + Vector2(-120, 0), p["text"], HORIZONTAL_ALIGNMENT_CENTER, 240, size, 6, Color(0.08, 0.1, 0.09, 0.72 * alpha))
+		o.draw_string(FONT, pos + Vector2(-120, 0), p["text"], HORIZONTAL_ALIGNMENT_CENTER, 240, size, Color(p["color"], alpha))
+
+
+func _quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:
+	var u := 1.0 - t
+	return p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)

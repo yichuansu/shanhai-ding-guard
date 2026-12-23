@@ -1,9 +1,20 @@
 extends Control
-## 灰盒路线图：每层一列按钮，节点之间画连线，只有可前往的节点能点。正式版换成卷轴式地图。
+## 古籍舆图式分支路线图：柔和墨色曲线连线 + 按节点类型分化的朱砂/青铜印记牌面，只有可前往节点可点。
 
-const LINE_FAINT := Color(0.35, 0.33, 0.28, 0.25)
-const LINE_TAKEN := Color("1f5a4e")
-const LINE_OPEN := Color("c9a25a")
+const LINE_FAINT := Color(0.32, 0.29, 0.24, 0.28)
+const LINE_TAKEN := Color("246350")
+const LINE_OPEN := Color("c48a28")
+
+## 各节点类型的专属古籍印色（区分战斗、精英、首领与休整/机缘节点）
+const NODE_ACCENTS := {
+	MapNode.Type.BATTLE: Color("2b5e4e"),
+	MapNode.Type.ELITE: Color("9c6a27"),
+	MapNode.Type.EVENT: Color("3b5d7a"),
+	MapNode.Type.SHOP: Color("876c3a"),
+	MapNode.Type.FORGE: Color("9e4b2b"),
+	MapNode.Type.REST: Color("3b7556"),
+	MapNode.Type.BOSS: Color("9c2f24"),
+}
 
 var _header: Label
 var _report: Label
@@ -17,13 +28,27 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(PaperBg.make())
 	var root := VBoxContainer.new()
-	UiFrame.center(root, 60, 40)
-	root.add_theme_constant_override("separation", 24)
+	UiFrame.center(root, 56, 30)
+	root.add_theme_constant_override("separation", 18)
 	add_child(root)
-	_header = _label(30)
-	# 阵容一长这行会很长：换行，别把整个界面撑出屏幕
+
+	# 顶部宣纸青铜卷头栏
+	var head_panel := PanelContainer.new()
+	var hsb := StyleBoxFlat.new()
+	hsb.bg_color = Color("f6f1e6", 0.92)
+	hsb.border_color = Color("8c7654")
+	hsb.set_border_width_all(2)
+	hsb.set_corner_radius_all(6)
+	hsb.content_margin_left = 18
+	hsb.content_margin_right = 18
+	hsb.content_margin_top = 10
+	hsb.content_margin_bottom = 10
+	head_panel.add_theme_stylebox_override("panel", hsb)
+	root.add_child(head_panel)
+	_header = _label(26)
 	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root.add_child(_header)
+	head_panel.add_child(_header)
+
 	var area := Control.new()
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(area)
@@ -34,30 +59,32 @@ func _ready() -> void:
 	area.add_child(_lines)
 	_columns = HBoxContainer.new()
 	_columns.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# 各列等分宽度、节点居中：窄屏（触屏放大后）也能把整张路线图放下
-	_columns.add_theme_constant_override("separation", 12)
+	_columns.add_theme_constant_override("separation", 14)
 	area.add_child(_columns)
 	area.resized.connect(_lines.queue_redraw)
+
 	_report = _label(22)
+	_report.add_theme_color_override("font_color", Color("4d5752"))
 	_report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_report)
+
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 16)
 	root.add_child(bottom)
 	var progress := Bestiary.progress(Content.lib, Game.profile)
 	var bestiary := Button.new()
 	bestiary.text = "山海经图鉴 %d/%d" % [progress.x, progress.y]
-	bestiary.custom_minimum_size = Vector2(280, 64)
+	bestiary.custom_minimum_size = Vector2(280, 60)
 	bestiary.pressed.connect(Game.goto_bestiary)
 	bottom.add_child(bestiary)
 	var history := Button.new()
 	history.text = "战绩"
-	history.custom_minimum_size = Vector2(200, 64)
+	history.custom_minimum_size = Vector2(180, 60)
 	history.pressed.connect(Game.goto_history)
 	bottom.add_child(history)
 	var start := Button.new()
 	start.text = "守鼎人与新的一局"
-	start.custom_minimum_size = Vector2(280, 64)
+	start.custom_minimum_size = Vector2(280, 60)
 	start.pressed.connect(Game.goto_start)
 	bottom.add_child(start)
 	if Game.has_pending_choice():
@@ -95,16 +122,47 @@ func _refresh() -> void:
 		_columns.add_child(col)
 		for id in layer:
 			var node := run.map.nodes[id]
-			var b := Button.new()
-			var mark := "✓ " if run.visited.has(id) else ""
-			b.text = mark + MapNode.DISPLAY[node.type]
-			b.custom_minimum_size = Vector2(130, 72)
-			b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			b.disabled = not available.has(id)
+			var b := _make_node_button(node, run.visited.has(id), available.has(id))
 			b.pressed.connect(_on_node.bind(id))
 			col.add_child(b)
 			_buttons[id] = b
 	_lines.queue_redraw.call_deferred()
+
+
+func _make_node_button(node: MapNode, visited: bool, open: bool) -> Button:
+	var b := Button.new()
+	var is_boss := node.type == MapNode.Type.BOSS
+	var is_elite := node.type == MapNode.Type.ELITE
+	var accent: Color = NODE_ACCENTS.get(node.type, Color("2b5e4e"))
+	var mark := "✓ " if visited else ""
+	b.text = mark + MapNode.DISPLAY[node.type]
+	b.custom_minimum_size = Vector2(148, 86) if is_boss else Vector2(126, 70)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.disabled = not open
+	b.add_theme_font_size_override("font_size", 28 if is_boss else 23)
+
+	if open:
+		# 可前往节点：醒目的专属印色牌面 + 鎏金框，首领与精英更有仪式感
+		for state_name: String in ["normal", "hover", "pressed", "focus"]:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = accent.lightened(0.1) if state_name == "hover" else (accent.darkened(0.12) if state_name == "pressed" else accent)
+			sb.border_color = Color("f2cf83") if state_name == "hover" else Color("d4a448")
+			sb.set_border_width_all(3)
+			sb.set_corner_radius_all(8 if is_boss else 6)
+			b.add_theme_stylebox_override(state_name, sb)
+		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(c, Color("fbf6ea"))
+	else:
+		# 未来节点与已走节点：温润宣纸印签底 + 顶部节点专属细色条，一眼识别整张图的策略路线！
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color("e2ece6") if visited else Color("f3ede0")
+		sb.border_color = LINE_TAKEN if visited else accent
+		sb.set_border_width_all(2)
+		sb.border_width_top = 6 if (is_boss or is_elite) else 5
+		sb.set_corner_radius_all(8 if is_boss else 6)
+		b.add_theme_stylebox_override("disabled", sb)
+		b.add_theme_color_override("font_disabled_color", LINE_TAKEN if visited else (accent.darkened(0.18) if (is_boss or is_elite) else Color("454c48")))
+	return b
 
 
 func _draw_lines() -> void:
@@ -125,14 +183,29 @@ func _draw_lines() -> void:
 			var p0 := Vector2(a.end.x, a.get_center().y) - origin
 			var p1 := Vector2(b.position.x, b.get_center().y) - origin
 			var col := LINE_FAINT
-			var width := 3.0
+			var width := 2.6
 			if run.visited.has(n.id) and run.visited.has(t):
 				col = LINE_TAKEN
-				width = 6.0
+				width = 5.5
 			elif n.id == run.current_node and not run.finished:
 				col = LINE_OPEN
-				width = 5.0
-			_lines.draw_line(p0, p1, col, width, true)
+				width = 4.8
+			_draw_scroll_curve(p0, p1, col, width)
+
+
+## 柔和的古籍卷轴 S 形贝塞尔墨径连线。
+func _draw_scroll_curve(p0: Vector2, p1: Vector2, col: Color, width: float) -> void:
+	var dx := (p1.x - p0.x) * 0.48
+	var c0 := p0 + Vector2(dx, 0)
+	var c1 := p1 - Vector2(dx, 0)
+	var pts := PackedVector2Array()
+	const STEPS := 14
+	for i in STEPS + 1:
+		var t := float(i) / float(STEPS)
+		var u := 1.0 - t
+		var pt := p0 * (u * u * u) + c0 * (3.0 * u * u * t) + c1 * (3.0 * u * t * t) + p1 * (t * t * t)
+		pts.append(pt)
+	_lines.draw_polyline(pts, col, width, true)
 
 
 func _on_node(id: int) -> void:

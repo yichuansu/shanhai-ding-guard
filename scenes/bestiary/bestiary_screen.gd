@@ -116,44 +116,104 @@ func _card(id: StringName) -> Button:
 	var state := Bestiary.state_of(Content.lib, Game.profile, id)
 	var b := Button.new()
 	b.custom_minimum_size = CARD_SIZE
-	b.clip_text = true
-	var col: Color = Elements.COLORS.get(def.element, Color.GRAY)
-	var tag := ""
-	match state:
-		Bestiary.State.UNKNOWN:
-			b.text = "？\n\n？？？\n尚未遇见"
-			col = LOCKED
-		Bestiary.State.SEEN:
-			b.text = "%s\n\n%s\n%s" % [Elements.DISPLAY[def.element], def.display_name, "尚未击败" if def.rarity == BeastDef.Rarity.BOSS else "尚未收服"]
-			col = col.lerp(LOCKED, 0.65)
-		Bestiary.State.COLLECTED:
-			tag = "收服 ×%d" % Game.profile.capture_count(id) if Game.profile.capture_count(id) > 0 else "已获得"
-			b.text = "%s\n\n%s\n%s" % [def.display_name.left(1), def.display_name, tag]
-		Bestiary.State.DEFEATED:
-			b.text = "%s\n\n%s\n击败 ×%d" % [def.display_name.left(1), def.display_name, Game.profile.defeat_count(id)]
-	var art := BeastArt.beast_texture(id)
-	if art != null and state != Bestiary.State.UNKNOWN:
-		b.icon = art
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.add_theme_constant_override("icon_max_width", 120)
-		b.text = b.text.substr(b.text.find("\n\n") + 2)
-		if state == Bestiary.State.SEEN:
-			# 遇见未收服：只给剪影
-			for c in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
-				b.add_theme_color_override(c, Color(0.1, 0.12, 0.11, 0.85))
-	var text_col := INK if col.get_luminance() > 0.55 else Color("f5f1e8")
+	b.clip_contents = true
+	var el_col: Color = Elements.COLORS.get(def.element, Color("6b736e"))
+	# 古籍宣纸卡片底：彻底解决水属/土属异兽在深饱和底色上撞色隐身的问题
+	var bg_col := Color("f6f1e6") if state != Bestiary.State.UNKNOWN else Color("e4dccb")
+	var selected := id == _selected
 	for s in ["normal", "hover", "pressed", "focus"]:
 		var box := StyleBoxFlat.new()
-		box.bg_color = col if s != "hover" else col.lightened(0.08)
-		box.set_corner_radius_all(8)
-		if id == _selected:
+		box.bg_color = bg_col if s != "hover" else bg_col.lightened(0.04)
+		box.set_corner_radius_all(6)
+		box.border_color = Color("b9402c") if selected else Color("8c7a5b")
+		box.border_width_left = 4 if selected else 2
+		box.border_width_right = 4 if selected else 2
+		box.border_width_bottom = 4 if selected else 2
+		# 顶部加厚五行色带，扫一眼即可区分属性，同时不抢占异兽刻本主体
+		box.border_width_top = 10
+		box.border_color = el_col if not selected else Color("b9402c")
+		if s == "hover" and not selected:
 			box.border_color = BRONZE
-			box.set_border_width_all(5)
+		box.content_margin_left = 10
+		box.content_margin_right = 10
+		box.content_margin_top = 8
+		box.content_margin_bottom = 8
 		b.add_theme_stylebox_override(s, box)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, text_col)
-	b.add_theme_font_size_override("font_size", 26)
+
+	# 内部自定义古籍图文排版：五行小印章 + 居中刻本异兽图 + 名称与收录状态
+	var vbox := VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.offset_left = 10
+	vbox.offset_right = -10
+	vbox.offset_top = 12
+	vbox.offset_bottom = -8
+	vbox.add_theme_constant_override("separation", 4)
+	b.add_child(vbox)
+
+	# 顶行：五行印章标签 + 状态标记
+	var top_row := HBoxContainer.new()
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(top_row)
+	var badge := Label.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.text = "？" if state == Bestiary.State.UNKNOWN else Elements.DISPLAY[def.element]
+	badge.add_theme_font_size_override("font_size", 17)
+	var badge_bg := LOCKED if state == Bestiary.State.UNKNOWN else (Color("7d878d") if def.element == Elements.JIN else el_col)
+	badge.add_theme_color_override("font_color", Color("f7f2e8"))
+	var badge_box := PanelContainer.new()
+	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bsb := StyleBoxFlat.new()
+	bsb.bg_color = badge_bg
+	bsb.set_corner_radius_all(4)
+	bsb.content_margin_left = 7
+	bsb.content_margin_right = 7
+	bsb.content_margin_top = 1
+	bsb.content_margin_bottom = 1
+	badge_box.add_theme_stylebox_override("panel", bsb)
+	badge_box.add_child(badge)
+	top_row.add_child(badge_box)
+
+	var pic_wrap := CenterContainer.new()
+	pic_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(pic_wrap)
+	var art := BeastArt.beast_texture(id)
+	if art != null and state != Bestiary.State.UNKNOWN:
+		var pic := TextureRect.new()
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.texture = art
+		pic.custom_minimum_size = Vector2(114, 94)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		if state == Bestiary.State.SEEN:
+			pic.modulate = Color(0.14, 0.16, 0.15, 0.82)
+		pic_wrap.add_child(pic)
+	else:
+		var q := _label(44, MUTED, "？")
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic_wrap.add_child(q)
+
+	var name_lbl := _label(23, MUTED if state == Bestiary.State.UNKNOWN else INK, "？？？" if state == Bestiary.State.UNKNOWN else def.display_name)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(name_lbl)
+
+	var sub_text := ""
+	match state:
+		Bestiary.State.UNKNOWN:
+			sub_text = "尚未遇见"
+		Bestiary.State.SEEN:
+			sub_text = "尚未击败" if def.rarity == BeastDef.Rarity.BOSS else "尚未收服"
+		Bestiary.State.COLLECTED:
+			sub_text = "收服 ×%d" % Game.profile.capture_count(id) if Game.profile.capture_count(id) > 0 else "已获得"
+		Bestiary.State.DEFEATED:
+			sub_text = "击败 ×%d" % Game.profile.defeat_count(id)
+	var sub_lbl := _label(17, MUTED if state != Bestiary.State.COLLECTED and state != Bestiary.State.DEFEATED else BRONZE, sub_text)
+	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(sub_lbl)
+
 	b.pressed.connect(_on_card.bind(id))
 	return b
 
