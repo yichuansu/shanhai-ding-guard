@@ -14,6 +14,25 @@ const HEIGHT_BY_RARITY := {
 	BeastDef.Rarity.RARE: 125.0,
 }
 
+## 形态移动风格：0=四足/步走（颠簸），1=飞禽/浮游/云煞（悬浮波浪），2=蛇龙游行（柔摆扭进）。
+const FLOAT_BEASTS := {
+	&"bifang": true, &"jingwei": true, &"wenyao": true, &"jiegou": true,
+	&"fenghuang": true, &"yinglong": true, &"goumang": true, &"bibi": true,
+	&"dingsha_tu": true, &"dingsha_shui": true, &"dingsha_huo": true,
+	&"dingsha_mu": true, &"dingsha_jin": true,
+}
+const SLITHER_BEASTS := {
+	&"mingshe": true, &"huashe": true, &"xiangliu": true,
+}
+
+
+static func move_style(beast_id: StringName) -> int:
+	if FLOAT_BEASTS.has(beast_id):
+		return 1
+	if SLITHER_BEASTS.has(beast_id):
+		return 2
+	return 0
+
 static var _cache: Dictionary = {}
 
 

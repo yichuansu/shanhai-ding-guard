@@ -519,6 +519,8 @@ func _move_enemies() -> void:
 			var holder: TowerUnit = towers.get(e.blocked_by)
 			if holder != null and holder.guard_ready():
 				holder.guard_hp -= e.def.contact_damage
+				if (tick + e.id) % 6 == 0:
+					events.append({"type": "guard_hit", "slot": holder.slot, "enemy_id": e.id})
 				continue
 			e.blocked_by = -1
 		var speed := e.def.move_speed / TICKS_PER_SECOND * _speed_scale
@@ -696,7 +698,8 @@ func _move_projectiles() -> void:
 func _hit(e: EnemyUnit, p: Projectile) -> void:
 	e.hp -= p.damage
 	e.last_hit_uid = _uid_at(p.slot)
-	events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage, "crit": p.crit, "element": p.element})
+	var adv := _chart.multiplier(p.element, e.def.element)
+	events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage, "crit": p.crit, "element": p.element, "advantage": adv})
 	for eff in p.on_hit:
 		match eff.op:
 			&"slow":
@@ -710,10 +713,11 @@ func _hit(e: EnemyUnit, p: Projectile) -> void:
 			&"dry":
 				if e.slow_ticks > 0:
 					e.hp -= p.damage * eff.amount
-					events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage * eff.amount, "crit": true, "element": p.element})
+					events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage * eff.amount, "crit": true, "element": p.element, "dry": true})
 					e.slow_ticks = 0
 					e.slow_multiplier = 1.0
 			&"splash":
+				events.append({"type": "splash", "position": p.position, "radius": eff.radius, "element": p.element})
 				for other in enemies:
 					if other != e and other.alive and enemy_position(other).distance_to(p.position) <= eff.radius:
 						other.last_hit_uid = e.last_hit_uid
@@ -731,6 +735,7 @@ func _hit(e: EnemyUnit, p: Projectile) -> void:
 				if nearest != null:
 					nearest.last_hit_uid = e.last_hit_uid
 					_apply_burn(nearest, eff.amount, eff.duration_ticks)
+					events.append({"type": "ignite_chain", "from": p.position, "to": enemy_position(nearest)})
 	if e.hp <= 0.0:
 		_kill(e)
 
@@ -794,8 +799,9 @@ func _towers_fire() -> void:
 		_next_id += 1
 		p.slot = s
 		p.target_id = target.id
-		p.position = t.position + PROJECTILE_ORIGIN_OFFSET
-		p.prev_position = p.position
+		p.origin = t.position + PROJECTILE_ORIGIN_OFFSET
+		p.position = p.origin
+		p.prev_position = p.origin
 		p.aim = enemy_position(target)
 		p.speed = t.def.projectile_speed / TICKS_PER_SECOND
 		p.damage = damage_against(t, target)
@@ -803,12 +809,14 @@ func _towers_fire() -> void:
 			p.damage *= t.def.crit_multiplier
 			p.crit = true
 		p.element = t.def.element
+		p.role = t.def.role
+		p.is_heavy = t.def.attack_interval_ticks >= 16
 		p.on_hit = _on_hit_effects_for(t)
 		target.reserved_damage += p.damage
 		projectiles.append(p)
 		t.cooldown = t.def.attack_interval_ticks
 		t.last_fire_tick = tick
-		events.append({"type": "fired", "slot": s, "projectile_id": p.id})
+		events.append({"type": "fired", "slot": s, "projectile_id": p.id, "position": p.origin, "aim": p.aim, "element": p.element, "role": p.role, "crit": p.crit})
 
 
 ## 本塔自己的 on_hit 特性 + 作用域匹配本塔五行（或不限五行）的阵法、法宝、守鼎人 on_hit 效果。
