@@ -10,7 +10,60 @@ var nodes: Array[MapNode] = []
 var layers: Array[PackedInt32Array] = []
 
 
+## 新路线保留三条直行通道，跨线只连相邻路线。进入幻影前一定有出口。
 static func generate(rng: RngStream, layer_count: int = DEFAULT_LAYERS) -> RunMap:
+	if layer_count != DEFAULT_LAYERS:
+		return legacy(rng, layer_count)
+	var m := RunMap.new()
+	var types := MapNode.Type
+	var top := [types.BATTLE, types.EVENT, types.BATTLE, types.EVENT, types.SHOP, types.EVENT]
+	var middle := [types.BATTLE, types.BATTLE, types.EVENT, types.ELITE, types.BATTLE, types.ELITE]
+	var bottom := [types.BATTLE, types.BATTLE, types.BATTLE, types.FORGE, types.BATTLE, types.FORGE]
+	if rng.chance(0.5):
+		top[3] = types.SHOP
+		top[4] = types.EVENT
+	if rng.chance(0.5):
+		middle[1] = types.EVENT
+		middle[2] = types.BATTLE
+	if rng.chance(0.5):
+		bottom[2] = types.FORGE
+		bottom[3] = types.BATTLE
+	var lanes := [top, middle, bottom]
+	for layer in layer_count:
+		var ids := PackedInt32Array()
+		for row in (3 if layer < 6 else 1):
+			var n := MapNode.new()
+			n.id = m.nodes.size()
+			n.layer = layer
+			n.column = row
+			if layer < 6:
+				n.route = (row + 1) as MapNode.PathKind
+				n.x = row * 0.5
+				n.type = lanes[row][layer]
+				n.nest = row == 2 and layer in [1, 4]
+				n.phantom = row == 1 and layer == 5
+			else:
+				n.type = types.REST if layer == 6 else types.BOSS
+			m.nodes.append(n)
+			ids.append(n.id)
+		m.layers.append(ids)
+	for n in m.nodes:
+		if n.layer == layer_count - 1:
+			continue
+		var following := m.layers[n.layer + 1]
+		if following.size() == 1:
+			m._add_edge(n.id, following[0])
+			continue
+		m._add_edge(n.id, following[n.column])
+		for other in 3:
+			if absi(other - n.column) == 1 and (n.layer in [1, 4] or rng.chance(EXTRA_EDGE_CHANCE)):
+				m._add_edge(n.id, following[other])
+		n.next.sort()
+	return m
+
+
+## 原有存档依赖旧随机数调用顺序和节点编号。
+static func legacy(rng: RngStream, layer_count: int = DEFAULT_LAYERS) -> RunMap:
 	assert(layer_count >= 4)
 	var m := RunMap.new()
 	for layer in layer_count:

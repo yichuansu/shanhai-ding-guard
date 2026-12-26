@@ -20,6 +20,7 @@ var keeper_id: StringName = &""
 var ascension := 0
 var act := 0
 var map: RunMap
+var use_routes := true
 var current_node := -1
 var visited := PackedInt32Array()
 var roster: Array[BeastInstance] = []
@@ -84,6 +85,7 @@ func boss_scale() -> float:
 func make_battle_setup(lib: ContentLibrary, node_id: int) -> BattleSetup:
 	var m := Ascension.mods(ascension)
 	var setup := BattleSetup.new()
+	setup.next_uid = _next_uid
 	setup.roster = roster.duplicate()
 	for id in relic_ids:
 		if lib.relics.has(id):
@@ -98,6 +100,21 @@ func make_battle_setup(lib: ContentLibrary, node_id: int) -> BattleSetup:
 	setup.boss_hp_scale = boss_scale()
 	setup.spirit_delta = int(m["spirit_delta"])
 	setup.speed_scale = float(m["speed_mult"])
+	var stop := map.nodes[node_id]
+	if stop.route == MapNode.PathKind.CONQUEST:
+		setup.hp_scale *= 1.1
+		if stop.layout() == MapNode.Layout.SIEGE:
+			# 四条短路分散火力，预留额外布阵资源与拦截时间。
+			setup.speed_scale *= 0.68
+			setup.spirit_delta += 10
+			setup.hp_scale *= 0.85
+		if stop.phantom:
+			setup.phantom_id = &"xiangliu" if region() == &"jizhou" else &"fei"
+			setup.boss_hp_scale *= 0.30
+	elif stop.route == MapNode.PathKind.TAMING:
+		setup.route_talismans = 1
+		if stop.nest:
+			setup.route_capture_bonus = 0.15
 	return setup
 
 
@@ -108,6 +125,7 @@ func region() -> StringName:
 ## 进入下一州：重建路线图，从头走，回复一半已损失的铜鼎耐久。返回回复量。
 func advance_act() -> int:
 	act += 1
+	use_routes = true
 	_build_map()
 	current_node = -1
 	visited = PackedInt32Array()
@@ -128,6 +146,8 @@ func enter_node(node_id: int) -> bool:
 		return false
 	current_node = node_id
 	visited.append(node_id)
+	if map.nodes[node_id].route == MapNode.PathKind.TREASURE:
+		shells += MapNode.TREASURE_SHELLS
 	node_resolved = false
 	return true
 
@@ -190,6 +210,7 @@ func to_dict() -> Dictionary:
 	return {
 		"schema": SCHEMA,
 		"seed": seed_value,
+		"use_routes": use_routes,
 		"keeper": String(keeper_id),
 		"ascension": ascension,
 		"act": act,
@@ -225,6 +246,7 @@ static func from_dict(d: Dictionary) -> RunState:
 	r.keeper_id = StringName(str(d.get("keeper", "")))
 	r.ascension = int(d.get("ascension", 0))
 	r.act = int(d.get("act", 0))
+	r.use_routes = bool(d.get("use_routes", false))
 	r._build_map()
 	r.current_node = int(d.get("current_node", -1))
 	for v: Variant in d.get("visited", []):
@@ -268,4 +290,4 @@ static func from_dict(d: Dictionary) -> RunState:
 
 
 func _build_map() -> void:
-	map = RunMap.generate(map_rng())
+	map = RunMap.generate(map_rng()) if use_routes else RunMap.legacy(map_rng())

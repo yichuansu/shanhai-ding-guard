@@ -195,3 +195,32 @@ func test_wood_regenerates_while_fording() -> void:
 		sim.step()
 	check(e.wading, "在浅滩上")
 	check(e.hp > 52.0, "木属涉水回血（%.1f）" % e.hp)
+
+
+func test_hero_move_and_attack() -> void:
+	for id in ["zhudingjiang", "wuzhu", "yiyi"]:
+		var setup := Fixtures.setup([])
+		setup.keeper = load("res://content/keepers/%s.tres" % id)
+		var foe := Fixtures.beast(&"foe", Elements.TU, 500, 10.0)
+		var sim := BattleSim.create(Fixtures.straight_battle(&"foe"), Fixtures.library([foe]), ElementChart.new(), setup)
+		sim.begin()
+		sim.step()
+		var enemy := sim.enemies[0]
+		check_eq(enemy.hp, 500.0, "射程外不攻击")
+		var goal := Vector2(60, 500)
+		sim.queue_hero_move(goal)
+		for i in 30:
+			var before := sim.hero_pos
+			sim.step()
+			check(before.distance_to(sim.hero_pos) <= setup.keeper.move_per_tick, "逐拍移动")
+			check_eq(enemy.hp, 500.0, "移动时停攻")
+			if sim.hero_pos == goal:
+				break
+		check_eq(sim.hero_pos, goal)
+		sim.step()
+		check_eq(enemy.hp, 500.0 - setup.keeper.attack_damage)
+		for i in setup.keeper.attack_ticks - 1:
+			sim.step()
+		check_eq(enemy.hp, 500.0 - setup.keeper.attack_damage)
+		sim.step()
+		check_eq(enemy.hp, 500.0 - 2 * setup.keeper.attack_damage)

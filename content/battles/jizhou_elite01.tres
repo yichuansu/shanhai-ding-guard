@@ -47,6 +47,8 @@ interval_ticks = 6
 [sub_resource type="Resource" id="Resource_aity1"]
 script = ExtResource("2_q46n8")
 gap_ticks_before = 150
+trait_id = 4
+bonus_percent = 45
 spawns = Array[ExtResource("3_w3qwr")]([SubResource("Resource_i1tt3"), SubResource("Resource_elffv")])
 
 [sub_resource type="Resource" id="Resource_l23ts"]
@@ -64,6 +66,8 @@ interval_ticks = 6
 [sub_resource type="Resource" id="Resource_1ia7q"]
 script = ExtResource("2_q46n8")
 gap_ticks_before = 150
+trait_id = 2
+bonus_percent = 45
 spawns = Array[ExtResource("3_w3qwr")]([SubResource("Resource_l23ts"), SubResource("Resource_hbsb4")])
 
 [sub_resource type="Resource" id="Resource_ud18v"]
@@ -90,6 +94,8 @@ hp_multiplier = 1.7
 [sub_resource type="Resource" id="Resource_yjdho"]
 script = ExtResource("2_q46n8")
 gap_ticks_before = 150
+trait_id = 3
+bonus_percent = 75
 spawns = Array[ExtResource("3_w3qwr")]([SubResource("Resource_ud18v"), SubResource("Resource_se6lo"), SubResource("Resource_yv2ge")])
 
 [resource]
@@ -99,4 +105,6 @@ display_name = "冀州 · 兵兆"
 kind = 1
 path_points = PackedVector2Array(40, 320, 400, 200, 660, 360, 540, 560, 780, 660, 1020, 480, 1150, 250, 1450, 300, 1700, 420, 1950, 520, 2050, 330, 1900, 140, 1640, 130, 1540, 330, 1500, 520, 1300, 650, 1150, 840, 880, 990, 560, 1000)
 slots = PackedVector2Array(360, 380, 720, 500, 1300, 400, 1620, 500, 1760, 240, 1480, 200, 1000, 740)
+trial_enabled = true
+spirit_income_interval_ticks = 21
 waves = Array[ExtResource("2_q46n8")]([SubResource("Resource_0bqlq"), SubResource("Resource_wvqe0"), SubResource("Resource_aity1"), SubResource("Resource_1ia7q"), SubResource("Resource_yjdho")])

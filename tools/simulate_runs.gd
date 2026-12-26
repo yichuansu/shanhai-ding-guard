@@ -7,7 +7,9 @@ extends SceneTree
 ## 策略（偏保守的普通玩家）：路线上优先战斗和精英以外的节点各走一点；战斗用 AutoPlayer；
 ## 奖励选第一个；集市先买异兽再买法宝；炼鼎能融合就融合、否则升阶；奇遇选第一个；祭祀残血修鼎、否则加固。
 
-const SEEDS := 20
+## --route=1/2/3 分别直走寻宝、征伐、御兽。--quick 每名守鼎人只跑三个种子。
+var _route := 0
+var _seeds := 20
 
 ## 诊断：进各州首领战时的铜鼎耐久、首领本体是否漏到鼎前。
 var _boss_entry: Dictionary = {}
@@ -17,6 +19,13 @@ var _map_stats: Dictionary = {}
 
 
 func _initialize() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--quick":
+			_seeds = 3
+		if arg.begins_with("--route="):
+			_route = int(arg.trim_prefix("--route="))
+	if _route in [1, 2, 3]:
+		print(MapNode.TITLES[_route])
 	var lib := ContentLibrary.load_from()
 	if OS.get_cmdline_user_args().has("--matrix"):
 		_matrix(lib)
@@ -30,7 +39,7 @@ func _initialize() -> void:
 		var ding := 0
 		var deaths := {}
 		var learned := 0
-		for s in SEEDS:
+		for s in _seeds:
 			var result := _play(lib, kid, 1000 + s)
 			learned += int(result["learned"])
 			if result["won"]:
@@ -48,11 +57,11 @@ func _initialize() -> void:
 			for v: int in entries:
 				total += v
 			diag.append("进%s首领 %d 次、平均鼎 %.1f、首领漏到鼎前 %d 次" % [region, entries.size(), float(total) / maxi(entries.size(), 1), int(_boss_leaks.get(region, 0))])
-		diag.append("局末平均习得 %.1f 只" % (float(learned) / SEEDS))
+		diag.append("局末平均习得 %.1f 只" % (float(learned) / _seeds))
 		_boss_entry.clear()
 		_boss_leaks.clear()
-		print("%s\t%d/%d\t%.1f\t%.1f\t%.1f\t%s\n    %s" % [(lib.keepers[kid] as KeeperDef).display_name, wins, SEEDS,
-			float(layers) / SEEDS, float(roster) / SEEDS, float(ding) / maxi(wins, 1), str(deaths), "；".join(diag)])
+		print("%s\t%d/%d\t%.1f\t%.1f\t%.1f\t%s\n    %s" % [(lib.keepers[kid] as KeeperDef).display_name, wins, _seeds,
+			float(layers) / _seeds, float(roster) / _seeds, float(ding) / maxi(wins, 1), str(deaths), "；".join(diag)])
 	var ids := _map_stats.keys()
 	ids.sort()
 	var parts := PackedStringArray()
@@ -73,10 +82,10 @@ func _matrix(lib: ContentLibrary) -> void:
 		var line := (lib.keepers[kid] as KeeperDef).display_name
 		for rid in ids:
 			var wins := 0
-			for s in SEEDS:
+			for s in _seeds:
 				if _play(lib, kid, 1000 + s, (lib.keepers[rid] as KeeperDef).starting_beasts)["won"]:
 					wins += 1
-			line += "\t%d/%d" % [wins, SEEDS]
+			line += "\t%d/%d" % [wins, _seeds]
 		print(line)
 
 
@@ -92,6 +101,11 @@ func _play(lib: ContentLibrary, keeper_id: StringName, seed_value: int, roster_o
 		if options.is_empty():
 			break
 		var node_id := options[rng.next_int(0, options.size() - 1)]
+		if _route != 0:
+			for candidate in options:
+				if run.map.nodes[candidate].route == _route:
+					node_id = candidate
+					break
 		run.enter_node(node_id)
 		var node := run.map.nodes[node_id]
 		layer = node.layer + run.act * (run.map.layers.size() - 1)
@@ -163,5 +177,5 @@ func _battle(lib: ContentLibrary, run: RunState, node_id: int) -> Dictionary:
 	st[2] += 0 if sim.outcome == BattleSim.Outcome.WON else 1
 	_map_stats[key] = st
 	return {"won": sim.outcome == BattleSim.Outcome.WON, "ding_hp": sim.ding_hp, "shells": sim.shells_earned,
-		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "kills": sim.kill_log,
+		"talismans_spent": sim.run_talismans_spent(), "captured": sim.captured_beasts, "recruited": sim.recruited, "kills": sim.kill_log,
 		"leaks": sim.leak_log, "boss_leaked": sim.boss_leaked(), "battle": String(battle.id)}

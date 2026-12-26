@@ -69,7 +69,14 @@ const PROJECTILE_ORIGIN_OFFSET := Vector2(0, -30)
 var error := ""
 var battle: BattleDef
 var path: PathCurve
+var paths: Array[PathCurve] = []
 var keeper: KeeperDef
+var hero_pos := Vector2.ZERO
+var hero_prev := Vector2.ZERO
+var hero_goal := Vector2.ZERO
+var hero_bounds: Rect2
+var hero_cooldown := 0
+var hero_hit := Vector2.ZERO
 var tick := 0
 var outcome: Outcome = Outcome.RUNNING
 var spirit := 0
@@ -85,6 +92,9 @@ var enemies: Array[EnemyUnit] = []
 ## slot(int) -> TowerUnit
 var towers: Dictionary = {}
 var projectiles: Array[Projectile] = []
+const REFINE_SPIRIT := 12
+var recruited: Array[StringName] = []
+var _next_recruit_uid := 1
 var captured_beasts: Array[StringName] = []
 ## 本场致命一击：阵容 uid -> {敌方异兽 id: 次数}。战后交给 Learning.apply_kills。
 var kill_log: Dictionary = {}
@@ -111,6 +121,8 @@ var _wave_cleared: Array[bool] = []
 var _effects: Dictionary = {}
 var _global_damage_bonus := 0.0
 var _capture_bonus := 0.0
+var _route_capture_bonus := 0.0
+var _style_haste := 0
 var _early_call_mult := 1.0
 var _started := false
 var _hp_scale := 1.0
@@ -125,6 +137,53 @@ const FORD_REGEN := 0.03
 var _boss_leaked := false
 
 
+# 试炼只读波次间隔。无头玩家可忽略选择，让倒计时自然结束。
+const Styles := preload("res://sim/element_styles.gd")
+const INSCRIPTIONS := {
+	&"hunt": ["追猎", "对半血以上的敌人伤害 +35%"],
+	&"finish": ["斩妖", "对半血及以下的敌人伤害 +45%"],
+	&"reach": ["望岳", "全体异兽射程 +15%"],
+	&"spirit": ["聚灵", "立即获得 18 灵气"],
+}
+const TRIAL_REWARD := 8
+var inscriptions: Array[StringName] = []
+var challenged: Array[int] = []
+var _last_choice := -1
+
+
+func trial_offers() -> Array:
+	var wave := current_wave_number()
+	if not battle.trial_enabled or not is_running() or wave_gap_remaining() <= 0 or wave == _last_choice or wave not in [3, 5]:
+		return []
+	return Styles.offers(roster, _beasts, inscriptions, INSCRIPTIONS.keys(), _rng.derive("trial:%d" % wave), towers)
+
+
+func inscription_data(id: StringName) -> Array:
+	if id == Styles.MASTERY:
+		return ["专精 · " + Styles.STYLES[inscriptions[0]][0], "触发门槛降低 1 次命中，适用异兽伤害 +20%"]
+	return Styles.STYLES.get(id, INSCRIPTIONS.get(id, []))
+
+
+func style_interval(t: TowerUnit, element: StringName) -> int:
+	return maxi(2, 5 - int(t.level == MAX_LEVEL) - int(active_formations.has(element)) - int(Styles.MASTERY in inscriptions) - _style_haste)
+
+
+func style_matches(inst: BeastInstance, element: StringName) -> bool:
+	return Styles.matches(inst, element, _beasts)
+
+
+func choose_trial(id: StringName, challenge: bool) -> bool:
+	if id not in trial_offers():
+		return false
+	_last_choice = current_wave_number()
+	inscriptions.append(id)
+	if id == &"spirit":
+		spirit += 18
+	if challenge:
+		challenged.append(_last_choice)
+	return true
+
+
 static func create(def: BattleDef, beasts: Dictionary, chart: ElementChart, setup: BattleSetup) -> BattleSim:
 	var sim := BattleSim.new()
 	sim.error = _validate(def, beasts, setup)
@@ -132,22 +191,48 @@ static func create(def: BattleDef, beasts: Dictionary, chart: ElementChart, setu
 		return sim
 	sim.battle = def
 	sim.path = PathCurve.new(PathCurve.smooth(def.path_points))
+	sim.paths.append(sim.path)
+	for road in def.branches:
+		sim.paths.append(PathCurve.new(PathCurve.smooth(road)))
 	sim.keeper = setup.keeper
+	sim.hero_pos = sim.path.position_at(maxf(0, sim.path.length - 125))
+	sim.hero_prev = sim.hero_pos
+	sim.hero_goal = sim.hero_pos
+	sim.hero_bounds = Rect2(sim.hero_pos, Vector2.ZERO)
+	for lane in sim.paths:
+		for point in lane.points:
+			sim.hero_bounds = sim.hero_bounds.expand(point)
+	for slot in def.slots:
+		sim.hero_bounds = sim.hero_bounds.expand(slot)
+	sim.hero_bounds = sim.hero_bounds.grow(42)
 	sim._beasts = beasts
 	sim._chart = chart
 	sim.roster = setup.roster.duplicate()
+	sim._next_recruit_uid = setup.next_uid
+	for inst in sim.roster:
+		sim._next_recruit_uid = maxi(sim._next_recruit_uid, inst.uid + 1)
 	sim._relics = setup.relics.duplicate()
 	sim._formations = setup.formations.duplicate()
 	sim.ding_hp = setup.ding_hp
 	sim.ding_max = setup.ding_max
-	sim.talismans = setup.talismans
+	sim.talismans = setup.talismans + setup.route_talismans
+	sim.bonus_talismans = setup.route_talismans
+	sim._route_capture_bonus = setup.route_capture_bonus
 	sim.spirit = def.starting_spirit
 	sim._hp_scale = maxf(setup.hp_scale, 0.01)
 	sim._boss_hp_scale = maxf(setup.boss_hp_scale, 0.01)
 	sim._speed_scale = maxf(setup.speed_scale, 0.01)
 	sim.spirit = maxi(def.starting_spirit + setup.spirit_delta, 0)
 	sim._rng = RngStream.new(setup.seed_value)
-	sim._waves = WaveDirector.new(def.waves)
+	var waves := def.waves
+	if setup.phantom_id != &"":
+		# 仅替换本次战斗末波前锋，不改内容库中的精英波次。
+		waves = def.waves.duplicate()
+		waves[-1] = waves[-1].duplicate(true) as WaveDef
+		var echo := SpawnEntry.new()
+		echo.beast_id = setup.phantom_id
+		waves[-1].spawns[0] = echo
+	sim._waves = WaveDirector.new(waves)
 	sim._resolved_per_wave.resize(def.waves.size())
 	for i in def.waves.size():
 		sim._wave_cleared.append(false)
@@ -160,6 +245,9 @@ static func _validate(def: BattleDef, beasts: Dictionary, setup: BattleSetup) ->
 		return "没有战场数据"
 	if def.path_points.size() < 2:
 		return "%s 路径点少于 2 个" % def.id
+	for road in def.branches:
+		if road.size() < 2 or road[-1] != def.path_points[-1]:
+			return "分路必须通向同一座铜鼎"
 	if def.waves.is_empty():
 		return "%s 没有波次" % def.id
 	for wave in def.waves:
@@ -195,16 +283,81 @@ func queue_recall(slot: int) -> void:
 	_intents.append({"kind": "recall", "slot": slot})
 
 
-func queue_capture(enemy_id: int) -> void:
-	_intents.append({"kind": "capture", "enemy_id": enemy_id})
+func queue_capture(enemy_id: int, refine := false) -> void:
+	_intents.append({"kind": "capture", "enemy_id": enemy_id, "refine": refine})
+
+
+# 将折线逐段裁到镇守半径内，绘制和点击使用同一组路段。
+func _cache_guard_segments(t: TowerUnit, road: PathCurve) -> void:
+	for i in range(1, road.points.size()):
+		var a := road.points[i - 1]
+		var delta := road.points[i] - a
+		var length := delta.length()
+		if length < 0.001:
+			continue
+		var axis := delta / length
+		var offset := t.position - a
+		var center := offset.dot(axis)
+		var half_sq := t.def.guard_reach ** 2 - offset.cross(axis) ** 2
+		if half_sq < 0:
+			continue
+		var half := sqrt(half_sq)
+		var lo := maxf(0, center - half)
+		# 到达终点即漏怪，驻守点须在铜鼎之前。
+		var hi := minf(length - (1.0 if i == road.points.size() - 1 else 0.0), center + half)
+		if lo <= hi:
+			var start := a + axis * lo
+			var end := a + axis * hi
+			t.guard_segments.append(Vector4(start.x, start.y, end.x, end.y))
+
+
+func guard_snap(t: TowerUnit, pos: Vector2) -> Vector2:
+	var best := Vector2.INF
+	var gap := 40.0
+	for seg in t.guard_segments:
+		var a := Vector2(seg.x, seg.y)
+		var b := Vector2(seg.z, seg.w)
+		var point := a if a == b else Geometry2D.get_closest_point_to_segment(pos, a, b)
+		var distance := pos.distance_to(point)
+		if distance <= gap:
+			best = point
+			gap = distance
+	return best
+
+
+func queue_guard(slot: int, pos := Vector2.INF) -> bool:
+	var t: TowerUnit = towers.get(slot)
+	if t == null or not t.guard_active:
+		return false
+	var blocks := t.auto_blocks.duplicate()
+	if pos != Vector2.INF:
+		var point := guard_snap(t, pos)
+		if not point.is_finite():
+			return false
+		blocks.clear()
+		for lane: int in t.auto_blocks:
+			var c := paths[lane].closest(point)
+			if c.y <= 0.5 and c.x < paths[lane].length:
+				blocks[lane] = c.x
+		if blocks.is_empty():
+			return false
+	_intents.append({"kind": "guard", "slot": slot, "tower": t, "blocks": blocks})
+	return true
+
+
+func queue_hero_move(target: Vector2) -> void:
+	if keeper != null and target.is_finite():
+		_intents.append({"kind": "move_hero", "target": target.clamp(hero_bounds.position, hero_bounds.end)})
 
 
 func queue_skill(target: Vector2) -> void:
 	_intents.append({"kind": "skill", "target": target})
 
 
-func queue_upgrade(slot: int) -> void:
-	_intents.append({"kind": "upgrade", "slot": slot})
+func queue_upgrade(slot: int, branch: StringName = &"strike") -> void:
+	var tower: TowerUnit = towers.get(slot)
+	if tower != null:
+		_intents.append({"kind": "upgrade", "slot": slot, "branch": branch, "tower": tower, "level": tower.level})
 
 
 func queue_call_wave() -> void:
@@ -255,11 +408,15 @@ func enemy_by_id(id: int) -> EnemyUnit:
 
 
 func enemy_position(e: EnemyUnit) -> Vector2:
-	return path.position_at(e.distance)
+	return paths[e.lane].position_at(e.distance)
+
+
+func remaining(e: EnemyUnit) -> float:
+	return paths[e.lane].length - e.distance
 
 
 func can_capture(e: EnemyUnit) -> bool:
-	return e.is_capturable(_capture_bonus)
+	return e.is_capturable(_capture_bonus + _route_capture_bonus)
 
 
 func skill_ready() -> bool:
@@ -280,7 +437,7 @@ func recall_refund(slot: int) -> int:
 
 
 func tower_range(t: TowerUnit) -> float:
-	return t.def.attack_range * LEVEL_RANGE_MULT[clampi(t.level, 1, MAX_LEVEL)]
+	return t.def.attack_range * (1.15 if &"reach" in inscriptions else 1.0) * LEVEL_RANGE_MULT[clampi(t.level, 1, MAX_LEVEL)]
 
 
 ## 波前倒计时剩余拍数，0 表示不在倒计时中。
@@ -327,8 +484,20 @@ func aura_weakening(pos: Vector2) -> float:
 	return total
 
 
+func tower_damage(t: TowerUnit) -> float:
+	var mastery := Styles.MASTERY in inscriptions and style_matches(t.instance, inscriptions[0])
+	var power := 1.15 if t.branch == &"strike" else 1.0
+	if mastery:
+		power *= 1.2
+	return power * t.def.damage * TIER_DAMAGE_MULT[clampi(t.instance.tier, 1, BeastInstance.MAX_TIER)] * LEVEL_DAMAGE_MULT[clampi(t.level, 1, MAX_LEVEL)]
+
+
 func damage_against(t: TowerUnit, e: EnemyUnit) -> float:
-	var base := t.def.damage * TIER_DAMAGE_MULT[clampi(t.instance.tier, 1, BeastInstance.MAX_TIER)] * LEVEL_DAMAGE_MULT[clampi(t.level, 1, MAX_LEVEL)]
+	var base := tower_damage(t)
+	if e.hp > e.max_hp * 0.5 and &"hunt" in inscriptions:
+		base *= 1.35
+	elif e.hp <= e.max_hp * 0.5 and &"finish" in inscriptions:
+		base *= 1.45
 	var bonus := t.damage_bonus + _global_damage_bonus - aura_weakening(t.position)
 	for eff in t.traits:
 		if eff.trigger == &"passive" and eff.op == &"bonus_vs_element" and eff.element_scope == e.def.element:
@@ -353,6 +522,7 @@ func step() -> void:
 	_update_guards()
 	_tick_statuses()
 	_move_projectiles()
+	_update_hero()
 	_towers_fire()
 	_cleanup()
 	_check_wave_clears()
@@ -364,16 +534,25 @@ func _apply_intents() -> void:
 	_intents = []
 	for intent in pending:
 		match intent["kind"]:
+			"guard":
+				var guard: TowerUnit = towers.get(intent.slot)
+				if guard == intent.tower and guard.lane_blocks != intent.blocks:
+					_release_blocked(guard)
+					guard.lane_blocks = intent.blocks
+					guard.block_distance = guard.lane_blocks.get(0, 0.0)
+			"move_hero":
+				hero_goal = intent.target
 			"deploy":
 				_try_deploy(intent["uid"], intent["slot"])
 			"recall":
 				_try_recall(intent["slot"])
 			"capture":
-				_try_capture(intent["enemy_id"])
+				_try_capture(intent["enemy_id"], intent["refine"])
 			"skill":
 				_try_skill(intent["target"])
 			"upgrade":
-				_try_upgrade(intent["slot"])
+				if towers.get(intent.slot) == intent.tower and intent.tower.level == intent.level:
+					_try_upgrade(intent.slot, intent.branch)
 			"call":
 				_try_call_wave()
 
@@ -406,9 +585,14 @@ func _try_deploy(uid: int, slot: int) -> void:
 	t.traits = Learning.effective_traits(_beasts, inst)
 	if def.guard_hp > 0:
 		t.is_guard = true
-		var c := path.closest(t.position)
-		t.guard_active = c.y <= def.guard_reach
-		t.block_distance = c.x
+		for lane in paths.size():
+			var c := paths[lane].closest(t.position)
+			if c.y <= def.guard_reach:
+				t.lane_blocks[lane] = c.x
+				_cache_guard_segments(t, paths[lane])
+		t.auto_blocks = t.lane_blocks.duplicate()
+		t.guard_active = not t.lane_blocks.is_empty()
+		t.block_distance = t.lane_blocks.get(0, 0.0)
 	towers[slot] = t
 	_rebuild_effects()
 	if t.is_guard:
@@ -427,15 +611,26 @@ func _try_recall(slot: int) -> void:
 	events.append({"type": "recalled", "slot": slot, "uid": t.instance.uid})
 
 
-func _try_upgrade(slot: int) -> void:
+func _try_upgrade(slot: int, branch: StringName) -> void:
 	var cost := upgrade_cost(slot)
 	if cost < 0 or spirit < cost:
 		return
 	var t: TowerUnit = towers[slot]
+	if t.level == MAX_LEVEL - 1:
+		if branch not in t.branch_options():
+			return
+		t.branch = branch
+		if branch == &"burst":
+			var splash := EffectDef.new()
+			splash.trigger = &"on_hit"
+			splash.op = &"splash"
+			splash.amount = 0.28
+			splash.radius = 110
+			t.traits.append(splash)
 	spirit -= cost
 	t.invested += cost
 	t.level += 1
-	_recompute_bonuses()
+	_rebuild_effects()
 	if t.is_guard and t.guard_down_ticks == 0:
 		t.guard_hp = t.guard_hp_max
 	events.append({"type": "upgraded", "slot": slot, "level": t.level})
@@ -449,17 +644,23 @@ func _try_call_wave() -> void:
 	events.append({"type": "wave_called", "bonus": bonus})
 
 
-func _try_capture(enemy_id: int) -> void:
+func _try_capture(enemy_id: int, refine: bool) -> void:
 	var e := enemy_by_id(enemy_id)
-	if e == null or not can_capture(e) or talismans <= 0:
+	if e == null or not e.alive or not can_capture(e) or talismans <= 0:
 		return
 	talismans -= 1
 	talismans_used += 1
 	e.alive = false
 	e.captured = true
 	captured_beasts.append(e.def.id)
+	if refine:
+		spirit += REFINE_SPIRIT
+	else:
+		recruited.append(e.def.id)
+		roster.append(BeastInstance.make(_next_recruit_uid, e.def.id))
+		_next_recruit_uid += 1
 	_resolve(e)
-	events.append({"type": "captured", "enemy_id": e.id, "beast_id": e.def.id, "position": enemy_position(e)})
+	events.append({"type": "captured", "refined": refine, "enemy_id": e.id, "beast_id": e.def.id, "position": enemy_position(e)})
 
 
 func _try_skill(target: Vector2) -> void:
@@ -498,7 +699,15 @@ func _spawn() -> void:
 		_next_id += 1
 		e.def = def
 		e.wave_index = req["wave_index"]
+		var lanes := battle.entrance_ids(e.wave_index)
+		e.lane = lanes[(_waves.spawned_per_wave[e.wave_index] - 1) % lanes.size()]
 		var scale := _boss_hp_scale if def.rarity == BeastDef.Rarity.BOSS else _hp_scale
+		if battle.trial_enabled:
+			var wave := battle.waves[e.wave_index]
+			if wave.trait_id == WaveDef.Trait.ARMOR:
+				scale *= 1.0 + wave.bonus_percent * 0.01
+			if e.wave_index + 1 in challenged:
+				scale *= 1.60
 		e.max_hp = maxi(1, roundi(def.max_hp * float(req["hp_multiplier"]) * scale))
 		e.hp = e.max_hp
 		enemies.append(e)
@@ -507,7 +716,9 @@ func _spawn() -> void:
 
 
 func _move_enemies() -> void:
-	var guards := _guards_by_distance()
+	var groups := []
+	for lane in paths.size():
+		groups.append(_guards_by_distance(lane))
 	for e in enemies:
 		if not e.alive:
 			continue
@@ -522,6 +733,8 @@ func _move_enemies() -> void:
 				continue
 			e.blocked_by = -1
 		var speed := e.def.move_speed / TICKS_PER_SECOND * _speed_scale
+		if battle.trial_enabled:
+			speed *= battle.waves[e.wave_index].speed_factor(e.hp > e.max_hp * 0.5)
 		e.wading = _in_ford(e.distance)
 		if e.wading:
 			speed *= float(FORD_SPEED.get(e.def.element, FORD_SPEED_DEFAULT))
@@ -532,18 +745,19 @@ func _move_enemies() -> void:
 			e.slow_ticks -= 1
 		var next_distance := e.distance + speed
 		if e.def.rarity != BeastDef.Rarity.BOSS:
-			for g in guards:
-				if not g.guard_ready() or g.blocked.size() >= g.def.block_count:
+			for g: TowerUnit in groups[e.lane]:
+				if not g.guard_ready() or g.blocked.size() >= g.block_capacity():
 					continue
-				if e.distance <= g.block_distance and next_distance >= g.block_distance:
-					next_distance = g.block_distance
+				var block: float = g.lane_blocks[e.lane]
+				if e.distance <= block and next_distance >= block:
+					next_distance = block
 					e.blocked_by = g.slot
 					g.blocked.append(e.id)
 					events.append({"type": "blocked", "enemy_id": e.id, "slot": g.slot})
 					break
 		e.distance = next_distance
-		if e.distance >= path.length:
-			e.distance = path.length
+		if remaining(e) <= 0.0:
+			e.distance = paths[e.lane].length
 			e.alive = false
 			e.leaked = true
 			ding_hp -= e.def.leak_damage
@@ -615,6 +829,7 @@ func _ability_effect(e: EnemyUnit, ab: EffectDef) -> void:
 				_next_id += 1
 				s.def = def
 				s.wave_index = e.wave_index
+				s.lane = e.lane
 				s.max_hp = maxi(1, roundi(def.max_hp * _hp_scale))
 				s.hp = s.max_hp
 				s.distance = maxf(e.distance - 30.0 * n, 0.0)
@@ -649,13 +864,13 @@ func _release_blocked(t: TowerUnit) -> void:
 	t.blocked.clear()
 
 
-func _guards_by_distance() -> Array[TowerUnit]:
+func _guards_by_distance(lane: int) -> Array[TowerUnit]:
 	var out: Array[TowerUnit] = []
 	for t: TowerUnit in towers.values():
-		if t.is_guard and t.guard_active:
+		if t.lane_blocks.has(lane):
 			out.append(t)
 	out.sort_custom(func(a: TowerUnit, b: TowerUnit) -> bool:
-		return a.block_distance < b.block_distance or (a.block_distance == b.block_distance and a.slot < b.slot))
+		return a.lane_blocks[lane] < b.lane_blocks[lane] or (a.lane_blocks[lane] == b.lane_blocks[lane] and a.slot < b.slot))
 	return out
 
 
@@ -695,7 +910,7 @@ func _move_projectiles() -> void:
 
 func _hit(e: EnemyUnit, p: Projectile) -> void:
 	e.hp -= p.damage
-	e.last_hit_uid = _uid_at(p.slot)
+	e.last_hit_uid = p.source.instance.uid
 	events.append({"type": "hit", "enemy_id": e.id, "position": p.position, "damage": p.damage, "crit": p.crit, "element": p.element})
 	for eff in p.on_hit:
 		match eff.op:
@@ -731,6 +946,12 @@ func _hit(e: EnemyUnit, p: Projectile) -> void:
 				if nearest != null:
 					nearest.last_hit_uid = e.last_hit_uid
 					_apply_burn(nearest, eff.amount, eff.duration_ticks)
+	for element: StringName in p.style_intervals:
+		var hits := int(p.source.style_hits.get(element, 0)) + 1
+		if hits >= p.style_intervals[element]:
+			hits = 0
+			Styles.trigger(self, element, e, p)
+		p.source.style_hits[element] = hits
 	if e.hp <= 0.0:
 		_kill(e)
 
@@ -769,11 +990,6 @@ func _kill(e: EnemyUnit) -> void:
 			events.append({"type": "bonus_shells", "slot": t.slot, "amount": int(eff.amount)})
 
 
-func _uid_at(slot: int) -> int:
-	var t: TowerUnit = towers.get(slot)
-	return -1 if t == null else t.instance.uid
-
-
 func _towers_fire() -> void:
 	var slots := towers.keys()
 	slots.sort()
@@ -793,6 +1009,10 @@ func _towers_fire() -> void:
 		p.id = _next_id
 		_next_id += 1
 		p.slot = s
+		p.source = t
+		for element in inscriptions:
+			if Styles.STYLES.has(element) and style_matches(t.instance, element):
+				p.style_intervals[element] = style_interval(t, element)
 		p.target_id = target.id
 		p.position = t.position + PROJECTILE_ORIGIN_OFFSET
 		p.prev_position = p.position
@@ -822,15 +1042,37 @@ func _on_hit_effects_for(t: TowerUnit) -> Array[EffectDef]:
 	return out
 
 
-## 射程内、没被预定致死、沿路径走得最远的敌人。
+## 射程内、没被预定致死、离铜鼎剩余路程最短的敌人。
+func _update_hero() -> void:
+	if keeper == null:
+		return
+	hero_prev = hero_pos
+	hero_cooldown = maxi(0, hero_cooldown - 1)
+	if hero_pos != hero_goal:
+		hero_pos = hero_pos.move_toward(hero_goal, keeper.move_per_tick)
+		return
+	if hero_cooldown > 0:
+		return
+	var target := _front_enemy(hero_pos, keeper.attack_range)
+	if target != null:
+		hero_hit = enemy_position(target)
+		hero_cooldown = keeper.attack_ticks
+		target.last_hit_uid = -1
+		_damage_enemy(target, keeper.attack_damage)
+
+
 func _pick_target(t: TowerUnit) -> EnemyUnit:
+	return _front_enemy(t.position, tower_range(t))
+
+
+func _front_enemy(origin: Vector2, radius: float) -> EnemyUnit:
 	var best: EnemyUnit = null
 	for e in enemies:
 		if not e.alive or e.hp - e.reserved_damage <= 0.0:
 			continue
-		if t.position.distance_to(enemy_position(e)) > tower_range(t):
+		if origin.distance_to(enemy_position(e)) > radius:
 			continue
-		if best == null or e.distance > best.distance:
+		if best == null or remaining(e) < remaining(best):
 			best = e
 	return best
 
@@ -868,6 +1110,9 @@ func _check_wave_clears() -> void:
 		if _resolved_per_wave[w] < _waves.total_per_wave[w]:
 			continue
 		_wave_cleared[w] = true
+		if w + 1 in challenged and ding_hp > 0:
+			shells_earned += TRIAL_REWARD
+			events.append({"type": "trial_reward", "amount": TRIAL_REWARD})
 		events.append({"type": "wave_cleared", "wave_index": w})
 		for entry: Dictionary in _effects.get(&"on_wave_end", []):
 			var eff: EffectDef = entry.effect
@@ -891,6 +1136,7 @@ func _check_outcome() -> void:
 
 func _rebuild_effects() -> void:
 	_effects.clear()
+	_style_haste = 0
 	_global_damage_bonus = 0.0
 	_capture_bonus = 0.0
 	_early_call_mult = 1.0
@@ -922,6 +1168,8 @@ func _rebuild_effects() -> void:
 	for entry: Dictionary in _effects.get(&"passive", []):
 		var eff: EffectDef = entry.effect
 		match eff.op:
+			&"style_haste":
+				_style_haste += int(eff.amount)
 			&"global_damage_pct":
 				_global_damage_bonus += eff.amount
 			&"capture_threshold_bonus":
@@ -961,7 +1209,7 @@ func _recompute_bonuses() -> void:
 				guard_pct += eff.amount
 		t.damage_bonus = bonus
 		if t.is_guard:
-			var new_max := t.def.guard_hp * TIER_GUARD_MULT[clampi(t.instance.tier, 1, BeastInstance.MAX_TIER)] * LEVEL_GUARD_MULT[clampi(t.level, 1, MAX_LEVEL)] * (1.0 + guard_pct)
+			var new_max := (1.35 if t.branch == &"hold" else 1.0) * t.def.guard_hp * TIER_GUARD_MULT[clampi(t.instance.tier, 1, BeastInstance.MAX_TIER)] * LEVEL_GUARD_MULT[clampi(t.level, 1, MAX_LEVEL)] * (1.0 + guard_pct)
 			if t.guard_hp_max > 0.0 and t.guard_down_ticks == 0:
 				t.guard_hp = t.guard_hp * new_max / t.guard_hp_max
 			t.guard_hp_max = new_max

@@ -47,6 +47,8 @@ interval_ticks = 6
 [sub_resource type="Resource" id="Resource_051e6"]
 script = ExtResource("2_klwlo")
 gap_ticks_before = 150
+trait_id = 1
+bonus_percent = 20
 spawns = Array[ExtResource("3_y331n")]([SubResource("Resource_x5sq0"), SubResource("Resource_81bu5")])
 
 [sub_resource type="Resource" id="Resource_a406i"]
@@ -65,6 +67,8 @@ hp_multiplier = 1.4
 [sub_resource type="Resource" id="Resource_nkmhn"]
 script = ExtResource("2_klwlo")
 gap_ticks_before = 150
+trait_id = 2
+bonus_percent = 25
 spawns = Array[ExtResource("3_y331n")]([SubResource("Resource_a406i"), SubResource("Resource_276u7")])
 
 [sub_resource type="Resource" id="Resource_7frl3"]
@@ -84,6 +88,8 @@ hp_multiplier = 2.1
 [sub_resource type="Resource" id="Resource_whplb"]
 script = ExtResource("2_klwlo")
 gap_ticks_before = 150
+trait_id = 3
+bonus_percent = 40
 spawns = Array[ExtResource("3_y331n")]([SubResource("Resource_7frl3"), SubResource("Resource_6r454")])
 
 [sub_resource type="Resource" id="Resource_6idhe"]
@@ -115,4 +121,6 @@ display_name = "冀州 · 相柳"
 kind = 2
 path_points = PackedVector2Array(2160, 560, 1850, 560, 1500, 330, 1000, 170, 500, 240, 260, 520, 420, 840, 900, 980, 1450, 920, 1720, 720, 1560, 560, 1280, 470, 950, 450, 720, 560, 780, 740, 1050, 770, 1200, 630)
 slots = PackedVector2Array(1780, 620, 1080, 320, 480, 520, 740, 820, 1420, 740, 980, 600, 1100, 840)
+trial_enabled = true
+spirit_income_interval_ticks = 16
 waves = Array[ExtResource("2_klwlo")]([SubResource("Resource_3ck7l"), SubResource("Resource_n7duf"), SubResource("Resource_051e6"), SubResource("Resource_nkmhn"), SubResource("Resource_whplb"), SubResource("Resource_0pylg")])

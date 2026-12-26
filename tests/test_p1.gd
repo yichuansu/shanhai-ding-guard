@@ -303,3 +303,34 @@ func test_dry_consumes_slow_for_bonus_damage() -> void:
 	check(_run_until(sim, func() -> bool: return e.hp < 1000.0), "命中")
 	check_near(e.hp, 980.0, 0.01, "减速中的敌人吃双倍")
 	check_eq(e.slow_ticks, 0, "减速被蒸干")
+
+
+func test_guard_reassign_and_reset() -> void:
+	var foe := Fixtures.beast(&"foe", Elements.TU, 1000, 100.0)
+	foe.contact_damage = 2
+	var battle := Fixtures.straight_battle(&"foe")
+	battle.branches.append(PackedVector2Array([Vector2(0, 250), Vector2(800, 250), Vector2(1000, 500)]))
+	var sim := _make([foe, _guard_beast()], battle, Fixtures.setup([&"guard"] as Array[StringName]))
+	sim.begin()
+	sim.queue_deploy(1, 0)
+	sim.step()
+	var g: TowerUnit = sim.towers[0]
+	check_eq(g.lane_blocks.size(), 2)
+	check(not sim.queue_guard(0, Vector2(50, 500)), "范围外不能调动")
+	check(sim.queue_guard(0, Vector2(420, 511)), "吸附到道路")
+	sim.step()
+	check_eq(g.lane_blocks.size(), 1)
+	check_near(g.block_distance, 420, 0.01)
+	check(_run_until(sim, func(): return sim.enemies[0].blocked_by == 0), "在新驻守点挡住敌人")
+	sim.step()
+	var hp := g.guard_hp
+	check(sim.queue_guard(0, Vector2(510, 250)), "改守另一条路")
+	sim.step()
+	check_eq(sim.enemies[0].blocked_by, -1)
+	check(g.blocked.is_empty(), "清空原拦截队列")
+	check_eq(g.guard_hp, hp)
+	check(g.lane_blocks.has(1) and not g.lane_blocks.has(0), "只拦截选中分支")
+	check(sim.queue_guard(0), "恢复默认拦截")
+	sim.step()
+	check_eq(g.lane_blocks.size(), 2)
+	check_near(g.block_distance, 500, 0.01)

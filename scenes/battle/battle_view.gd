@@ -28,6 +28,8 @@ var selected_slot := -1
 ## 鼠标悬停的鼎位（选了阵容异兽时预览射程）。
 var hover_slot := -1
 ## 技能瞄准中：跟随鼠标画范围圈。
+var hero_selected := false
+var guard_slot := -1
 var skill_aim := false
 var aim_position := Vector2.ZERO
 
@@ -86,6 +88,15 @@ func on_events(events: Array[Dictionary]) -> void:
 					_popup("%d!" % dmg, ev["position"] + Vector2(randf_range(-16, 16), -48), CRIT_COLOR, 38, 0.85, 68.0, randf_range(-18, 18))
 				elif dmg >= 1:
 					_popup(str(dmg), ev["position"] + Vector2(randf_range(-20, 20), -34), Color("faf4e6"), 24, 0.55, 46.0, randf_range(-14, 14))
+			"style":
+				var element: StringName = ev.element
+				var color: Color = Elements.COLORS[element]
+				var label: String = BattleSim.Styles.STYLES[element][0]
+				if element == Elements.MU:
+					label += " +2 灵"
+				_popup(label, ev.position + Vector2(0, -78), color, 27, 0.85, 52.0)
+				_rings.append({"position": ev.position, "radius": BattleSim.Styles.RADIUS if element in [Elements.HUO, Elements.SHUI, Elements.TU] else 50.0,
+					"color": color, "life": 0.55, "arcs": ev.arcs})
 			"fired":
 				var fs: BeastSprite = _tower_sprites.get(ev["slot"])
 				var ft: TowerUnit = sim.towers.get(ev["slot"])
@@ -112,7 +123,8 @@ func on_events(events: Array[Dictionary]) -> void:
 				var from: Vector2 = ev["position"] + Vector2(0, -40)
 				var mid := from.lerp(ding_pos, 0.5) + Vector2(0, -180.0)
 				_captures.append({"from": from, "ctrl": mid, "life": 0.9, "max_life": 0.9, "color": CAPTURE_COLOR})
-				_popup("收服！", ev["position"] + Vector2(0, -64), CAPTURE_COLOR, 42, 1.25, 62.0, 0.0)
+				var result := "炼化 +%d 灵气" % BattleSim.REFINE_SPIRIT if ev.get("refined", false) else "收服 · 可部署"
+				_popup(result, ev["position"] + Vector2(0, -64), CAPTURE_COLOR, 42, 1.25, 62.0, 0.0)
 			"leaked":
 				_ding_flash = 0.55
 				_popup("-%d" % int(ev["damage"]), ev["position"] + Vector2(0, -76), Color("c43b2b"), 46, 1.0, 52.0, 0.0)
@@ -122,7 +134,10 @@ func on_events(events: Array[Dictionary]) -> void:
 				var t: TowerUnit = sim.towers.get(ev["slot"])
 				if t != null:
 					_rings.append({"position": t.position, "radius": 84.0, "life": 0.45})
-					_popup("Lv.%d" % int(ev["level"]), t.position + Vector2(0, -64), CAPTURE_COLOR, 34, 1.0, 50.0, 0.0)
+					var level_text := "Lv.%d" % int(ev["level"])
+					if t.branch != &"":
+						level_text += " · " + TowerUnit.BRANCHES[t.branch][0]
+					_popup(level_text, t.position + Vector2(0, -64), CAPTURE_COLOR, 34, 1.0, 50.0, 0.0)
 			"wave_called":
 				if int(ev["bonus"]) > 0:
 					_popup("提前召唤 +%d 灵" % int(ev["bonus"]), sim.path.points[0] + Vector2(-60, 60), SPIRIT_COLOR, 28, 1.3, 40.0, 0.0)
@@ -184,7 +199,7 @@ func _sync_sprites(a: float) -> void:
 			s = _take_sprite()
 			s.setup(tex, BeastArt.display_height(e.def))
 			_enemy_sprites[e.id] = s
-		var pos := sim.path.position_at(lerpf(e.prev_distance, e.distance, a))
+		var pos := sim.paths[e.lane].position_at(lerpf(e.prev_distance, e.distance, a))
 		var dx := pos.x - s.position.x
 		if absf(dx) > 0.3 and s.position != Vector2.ZERO:
 			s.facing = signf(dx)
@@ -266,7 +281,9 @@ func _draw() -> void:
 	var now := float(sim.tick) + a
 	var bg := BeastArt.map_background(sim.battle.map_id)
 	draw_rect(Rect2(Vector2(-1200, -800), Vector2(4800, 2700)), PAPER)
-	if bg != null:
+	if sim.paths.size() > 1:
+		_draw_routes()
+	elif bg != null:
 		var rect := BeastArt.map_background_rect(bg)
 		if sim.battle.mirrored:
 			draw_set_transform(Vector2(rect.size.x - 2.0 * BeastArt.MAP_BLEED.x, 0), 0.0, Vector2(-1, 1))
@@ -276,6 +293,7 @@ func _draw() -> void:
 		draw_polyline(sim.path.points, PATH_COLOR, 56.0, true)
 	_draw_ding()
 	_draw_slots()
+	_draw_hero_order()
 	_draw_guard_links()
 	_draw_tower_bodies(now)
 	_draw_enemy_bodies(a)
@@ -289,6 +307,7 @@ func _draw_overlay() -> void:
 	_draw_tower_marks()
 	_draw_enemy_marks(a)
 	_draw_projectiles(a)
+	_draw_hero(a)
 	_draw_effects()
 
 
@@ -385,12 +404,24 @@ func _draw_ding() -> void:
 
 
 func _draw_slots() -> void:
-	var has_bg := BeastArt.map_background(sim.battle.map_id) != null
+	var has_bg := sim.paths.size() == 1 and BeastArt.map_background(sim.battle.map_id) != null
 	for i in sim.battle.slots.size():
 		var pos := sim.battle.slots[i]
 		var free := not sim.towers.has(i)
 		if not has_bg:
-			draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
+			draw_set_transform(pos+Vector2(0,17),0,Vector2(1,0.55))
+			draw_circle(Vector2(0,13),54,Color("766853"))
+			draw_circle(Vector2.ZERO,54,Color("e0d2b5"))
+			for r in [39,53]:
+				draw_arc(Vector2.ZERO,r,0,TAU,48,SLOT_COLOR,3,true)
+			draw_set_transform(Vector2.ZERO)
+		if free:
+			var ink := Color("31534b",0.88) if i != hover_slot else Color("a05720")
+			var mark := pos + Vector2(0,17)
+			draw_circle(mark,17,Color("faf3e1",0.92))
+			draw_arc(mark,17,0,TAU,36,ink,2.0,true)
+			for axis in [Vector2.UP,Vector2.RIGHT]:
+				draw_line(mark-axis*9,mark+axis*9,ink,3.4,true)
 		if i == selected_slot and free:
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)
 			draw_set_transform(pos + Vector2(0, 22), 0.0, Vector2(1.0, 0.52))
@@ -416,25 +447,44 @@ func _draw_range(center: Vector2, radius: float, col: Color) -> void:
 
 
 func _draw_guard_links() -> void:
+	var guard: TowerUnit = sim.towers.get(guard_slot)
+	if guard != null:
+		_draw_range(guard.position, guard.def.guard_reach, SPIRIT_COLOR)
+		for segment in guard.guard_segments:
+			var start := Vector2(segment.x, segment.y)
+			var end := Vector2(segment.z, segment.w)
+			draw_line(start, end, SPIRIT_COLOR, 19, true)
+			draw_line(start, end, Color("f5d489"), 6, true)
+		var point := sim.guard_snap(guard, aim_position)
+		if point.is_finite():
+			draw_dashed_line(guard.position, point, SPIRIT_COLOR, 4, 12)
+			draw_circle(point, 23, SPIRIT_COLOR)
+			draw_circle(point, 18, PAPER, false, 3, true)
+			draw_circle(point, 7, Color("f5d489"))
 	for t: TowerUnit in sim.towers.values():
 		if t.is_guard and t.guard_active:
-			var block_pos := sim.path.position_at(t.block_distance)
-			var ready := t.guard_ready()
-			var col := Color("9c6a27", 0.85) if ready else Color(0.45, 0.43, 0.39, 0.45)
-			var fill := Color("c9a25a", 0.22) if ready else Color(0.45, 0.43, 0.39, 0.12)
-			draw_dashed_line(t.position + Vector2(0, 18), block_pos, col, 2.5, 9.0)
-			# 古籍青铜镇石菱形符印（替代旧版灰方块）
-			var r := 16.0
-			var diamond := PackedVector2Array([
-				block_pos + Vector2(0, -r),
-				block_pos + Vector2(r, 0),
-				block_pos + Vector2(0, r),
-				block_pos + Vector2(-r, 0),
-				block_pos + Vector2(0, -r),
-			])
-			draw_colored_polygon(diamond.slice(0, 4), fill)
-			draw_polyline(diamond, col, 2.6, true)
-			draw_circle(block_pos, 4.5, col)
+			var marked := PackedVector2Array()
+			for lane: int in t.lane_blocks:
+				var block_pos := sim.paths[lane].position_at(t.lane_blocks[lane])
+				if not marked.is_empty() and marked[-1].distance_to(block_pos) < 2:
+					continue
+				marked.append(block_pos)
+				var ready := t.guard_ready()
+				var col := Color("9c6a27", 0.85) if ready else Color(0.45, 0.43, 0.39, 0.45)
+				var fill := Color("c9a25a", 0.22) if ready else Color(0.45, 0.43, 0.39, 0.12)
+				draw_dashed_line(t.position + Vector2(0, 18), block_pos, col, 2.5, 9.0)
+				# 古籍青铜镇石菱形符印（替代旧版灰方块）
+				var r := 16.0
+				var diamond := PackedVector2Array([
+					block_pos + Vector2(0, -r),
+					block_pos + Vector2(r, 0),
+					block_pos + Vector2(0, r),
+					block_pos + Vector2(-r, 0),
+					block_pos + Vector2(0, -r),
+				])
+				draw_colored_polygon(diamond.slice(0, 4), fill)
+				draw_polyline(diamond, col, 2.6, true)
+				draw_circle(block_pos, 4.5, col)
 
 
 ## 地面层：没有美术的塔画色块（有美术的由 BeastSprite 画）。
@@ -461,6 +511,19 @@ func _draw_tower_marks() -> void:
 		var top := -46.0 if not BeastArt.has_art(t.def.id) else -BeastArt.HEIGHT_BY_RARITY[BeastDef.Rarity.COMMON] * (1.0 + 0.07 * (t.level - 1)) + 16.0
 		if t.slot == selected_slot:
 			o.draw_arc(t.position, 52.0, 0.0, TAU, 48, CAPTURE_COLOR, 3.5, true)
+		var row := 0
+		for element in sim.inscriptions:
+			if not BattleSim.Styles.STYLES.has(element) or not sim.style_matches(t.instance, element):
+				continue
+			var needed := sim.style_interval(t, element)
+			var hits: int = t.style_hits.get(element, 0)
+			for i in needed:
+				var mark := t.position + Vector2((i - (needed - 1) * 0.5) * 14, top - 16 - row * 13)
+				o.draw_circle(mark, 5.8, Color("192924"))
+				o.draw_circle(mark, 4.3, Elements.COLORS[element])
+				if i >= hits:
+					o.draw_circle(mark, 2.8, Color("f5f1e8"))
+			row += 1
 		var start_x := -float(t.level - 1) * 9.0
 		for i in t.level:
 			var p := t.position + Vector2(start_x + i * 18.0, top)
@@ -488,7 +551,7 @@ func _draw_enemy_bodies(a: float) -> void:
 	for e in sim.enemies:
 		if not e.alive:
 			continue
-		var pos := sim.path.position_at(lerpf(e.prev_distance, e.distance, a))
+		var pos := sim.paths[e.lane].position_at(lerpf(e.prev_distance, e.distance, a))
 		if e.wading:
 			var ph := fmod(_time * 1.6 + float(e.id) * 0.37, 1.0)
 			draw_set_transform(pos + Vector2(0, 6), 0.0, Vector2(1.0, 0.38))
@@ -518,7 +581,7 @@ func _draw_enemy_marks(a: float) -> void:
 	for e in sim.enemies:
 		if not e.alive:
 			continue
-		var pos := sim.path.position_at(lerpf(e.prev_distance, e.distance, a))
+		var pos := sim.paths[e.lane].position_at(lerpf(e.prev_distance, e.distance, a))
 		var radius := _enemy_radius(e)
 		var center := pos
 		var top := pos.y - radius
@@ -629,7 +692,16 @@ func _draw_effects() -> void:
 		var k: float = 1.0 - r["life"] / 0.55
 		var rad: float = r["radius"] * (0.45 + 0.65 * k)
 		var alpha := clampf(1.0 - k, 0.0, 1.0)
-		o.draw_arc(r["position"], rad, 0.0, TAU, 56, Color("d99b1e", alpha * 0.85), 8.0 * alpha + 2.0, true)
+		var tint: Color = r.get("color", Color("d99b1e"))
+		o.draw_arc(r["position"], rad, 0.0, TAU, 56, Color(tint, alpha * 0.85), 8.0 * alpha + 2.0, true)
+		if r.has("arcs"):
+			var start: Vector2 = r.position
+			for end: Vector2 in r.arcs:
+				var bend := (end - start).orthogonal().normalized() * 13
+				var bolt := PackedVector2Array([start, start.lerp(end, 0.4) + bend, start.lerp(end, 0.6) - bend, end])
+				o.draw_polyline(bolt, Color("e2ac37", alpha), 8.0, true)
+				o.draw_polyline(bolt, Color("fffbd7", alpha), 3.0, true)
+				start = end
 		o.draw_arc(r["position"], rad * 0.84, 0.0, TAU, 48, Color("1c2421", alpha * 0.45), 2.5, true)
 
 	# 6. 技能瞄准范围圈
@@ -651,3 +723,126 @@ func _draw_effects() -> void:
 func _quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:
 	var u := 1.0 - t
 	return p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
+
+
+## 多路地形直接沿模拟曲线铺路。先画所有路肩，再画路面，交汇处不留分界。
+func _draw_routes() -> void:
+	var paper := BeastArt.paper_texture()
+	if paper != null:
+		draw_texture_rect(paper,Rect2(-500,-400,3200,1900),false)
+	var merge := sim.paths.size() == 2
+	var hills := [Vector2(310,620),Vector2(1180,205),Vector2(2100,1020)] if merge else [Vector2(160,930),Vector2(2010,400),Vector2(950,120)]
+	for p: Vector2 in hills:
+		if sim.battle.mirrored:
+			p.x = 2200-p.x
+		for i in 4:
+			var foot := p+Vector2((i-2)*84, sin(i*2.0)*38)
+			var peak := foot+Vector2(-25,-115-45*sin(i*4.0))
+			var ridge := PackedVector2Array([foot+Vector2(-130,0),peak.lerp(foot,0.4)+Vector2(-42,0),peak,peak.lerp(foot,0.5)+Vector2(75,0),foot+Vector2(130,0)])
+			draw_colored_polygon(ridge,Color("47645118"))
+			draw_polyline(ridge,Color("344d4240"),2,true)
+			draw_line(peak,foot+Vector2(12,-20),Color("344d4230"),2,true)
+	for width in [74,67,57]:
+		var ink := Color("c9b58b") if width == 74 else (Color("e2cda5") if width == 67 else Color("edd9b5"))
+		for road in sim.paths:
+			draw_polyline(road.points,ink,width,true)
+	var open := sim.battle.entrance_ids(sim.current_wave_number()-1)
+	for i in sim.paths.size():
+		var road := sim.paths[i]
+		var origin := road.points[0]
+		var lit := i in open
+		var color := Color("a63d2d") if lit else Color("817965")
+		for d in range(130,int(road.length)-100,185):
+			if merge and i == 1 and road.position_at(d).distance_to(sim.path.position_at(d)) < 50:
+				break
+			var point := road.position_at(d)
+			var dir := (road.position_at(d+5)-point).normalized()
+			var cross := dir.orthogonal()*10
+			draw_polyline(PackedVector2Array([point-dir*8+cross,point+dir*5,point-dir*8-cross]),Color("99734588"),4,true)
+		if lit:
+			draw_arc(origin,42+5*sin(_time*4),0,TAU,48,Color(color,0.5),3,true)
+		draw_circle(origin,34,color)
+		draw_arc(origin,29,0,TAU,48,Color("f8e4b8"),2,true)
+		draw_string(FONT,origin+Vector2(-30,11),sim.battle.entrance_name(i),HORIZONTAL_ALIGNMENT_CENTER,60,30,Color.WHITE)
+
+
+func hero_center() -> Vector2:
+	var a := clock.alpha() if clock != null else 1.0
+	return sim.hero_prev.lerp(sim.hero_pos, a) + Vector2(0, -38)
+
+
+func _draw_hero_order() -> void:
+	if sim.keeper == null:
+		return
+	var goal := sim.hero_goal
+	if hero_selected:
+		goal = aim_position.clamp(sim.hero_bounds.position, sim.hero_bounds.end)
+		_draw_range(sim.hero_pos, sim.keeper.attack_range, SPIRIT_COLOR)
+		_draw_range(goal, sim.keeper.attack_range, CAPTURE_COLOR)
+	elif sim.hero_pos == goal:
+		return
+	draw_dashed_line(sim.hero_pos, goal, SPIRIT_COLOR, 4, 16, true)
+	draw_circle(goal, 16, SPIRIT_COLOR, false, 4, true)
+	draw_circle(goal, 6, CAPTURE_COLOR)
+
+
+func _draw_hero(a: float) -> void:
+	if sim.keeper == null:
+		return
+	var o := _overlay
+	var id := sim.keeper.id
+	var robe := Color("993f28")
+	if id == &"wuzhu":
+		robe = Color("286f65")
+	elif id == &"yiyi":
+		robe = Color("375477")
+	var gold := Color("f4cb79")
+	var foot := hero_center() + Vector2(0, 38)
+	var walking := sim.hero_pos != sim.hero_prev
+	var stride := sin((sim.tick + a) * 1.25) * 10 if walking else 0.0
+	var age := sim.keeper.attack_ticks - sim.hero_cooldown + a
+	var strike := maxf(0, 1 - age / 2.5) if not walking else 0.0
+	var facing := sim.hero_goal if walking else sim.hero_hit
+	var flip := -1.0 if facing.x < foot.x else 1.0
+	o.draw_set_transform(foot, 0, Vector2(1, 0.42))
+	o.draw_circle(Vector2.ZERO, 46, Color(TEXT_DARK, 0.55))
+	o.draw_circle(Vector2.ZERO, 44, gold if hero_selected else PAPER, false, 4, true)
+	o.draw_set_transform(foot + Vector2(0, -absf(stride)*0.4), 0, Vector2(flip, 1))
+	for side in [-1, 1]:
+		o.draw_line(Vector2(0,-23), Vector2(side*(11+stride),0), TEXT_DARK, 10, true)
+	# 交领长袍、束发与腰封
+	var cloak := PackedVector2Array([Vector2(-15,-51),Vector2(14,-51),Vector2(26,-10),Vector2(-31,-8)])
+	o.draw_colored_polygon(cloak, robe)
+	cloak.append(cloak[0])
+	o.draw_polyline(cloak, TEXT_DARK, 4, true)
+	o.draw_polyline(PackedVector2Array([Vector2(12,-49),Vector2(-8,-29),Vector2(-17,-49)]), PAPER, 4, true)
+	o.draw_line(Vector2(-18,-28), Vector2(18,-28), gold, 5)
+	o.draw_circle(Vector2(-6,-82), 10, TEXT_DARK)
+	o.draw_circle(Vector2(0,-63), 22, TEXT_DARK)
+	o.draw_circle(Vector2(5,-59), 15, Color("efc090"))
+	o.draw_line(Vector2(-20,-70),Vector2(21,-70),gold,5)
+	o.draw_circle(Vector2(12,-60), 3, TEXT_DARK)
+	var hand := Vector2(29 + strike*14,-35)
+	o.draw_line(Vector2(10,-44), hand, robe, 13, true)
+	if id == &"yiyi":
+		o.draw_arc(hand, 33, -1.55, 1.55, 18, TEXT_DARK, 6, true)
+		o.draw_line(hand+Vector2.UP*33,hand+Vector2.DOWN*33,gold,3)
+	else:
+		var tip := hand + Vector2(6+strike*17,-36+strike*22)
+		o.draw_line(hand+Vector2(-4,25),tip,TEXT_DARK,7,true)
+		if id == &"wuzhu":
+			o.draw_circle(tip,12,gold)
+			o.draw_circle(tip,8,robe)
+		else:
+			o.draw_rect(Rect2(tip-Vector2(19,12),Vector2(38,24)),TEXT_DARK)
+			o.draw_rect(Rect2(tip-Vector2(15,8),Vector2(30,16)),gold,false,3)
+	o.draw_circle(hand,6,Color("efc090"))
+	o.draw_set_transform(Vector2.ZERO)
+	if strike > 0:
+		var start := foot + Vector2(hand.x * flip, hand.y)
+		var end := sim.hero_hit + Vector2(0,-34)
+		o.draw_line(start,end,Color(robe,strike),10,true)
+		o.draw_line(start,end,Color(gold,strike),4,true)
+	var label := foot + Vector2(-70,-100)
+	o.draw_string_outline(FONT,label,sim.keeper.display_name,HORIZONTAL_ALIGNMENT_CENTER,140,24,7,TEXT_DARK)
+	o.draw_string(FONT,label,sim.keeper.display_name,HORIZONTAL_ALIGNMENT_CENTER,140,24,gold if hero_selected else PAPER)

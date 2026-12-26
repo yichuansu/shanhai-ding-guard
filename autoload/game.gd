@@ -177,7 +177,7 @@ func finish_battle(sim: BattleSim) -> void:
 	var newly: PackedStringArray = []
 	for id: StringName in sim.encountered:
 		profile.record_seen(id)
-	if sim.outcome == BattleSim.Outcome.WON:
+	if sim.outcome == BattleSim.Outcome.WON and sim.battle.kind == BattleDef.Kind.BOSS:
 		for id: StringName in sim.encountered:
 			var def: BeastDef = Content.lib.beasts.get(id)
 			if def != null and def.rarity == BeastDef.Rarity.BOSS:
@@ -190,7 +190,7 @@ func finish_battle(sim: BattleSim) -> void:
 		"ding_hp": sim.ding_hp,
 		"shells": sim.shells_earned,
 		"talismans_spent": sim.run_talismans_spent(),
-		"captured": sim.captured_beasts,
+		"captured": sim.captured_beasts, "recruited": sim.recruited,
 		"kills": sim.kill_log,
 		"leaks": sim.leak_log,
 		"boss_leaked": sim.boss_leaked(),

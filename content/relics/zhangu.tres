@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="RelicDef" format=3]
+
+[ext_resource type="Script" path="res://content/defs/effect_def.gd" id="1_xcyc6"]
+[ext_resource type="Script" path="res://content/defs/relic_def.gd" id="2_vqrdr"]
+
+[sub_resource type="Resource" id="Resource_sitj3"]
+script = ExtResource("1_xcyc6")
+trigger = &"passive"
+op = &"style_haste"
+amount = 1
+
+[resource]
+script = ExtResource("2_vqrdr")
+id = &"zhangu"
+phantom_only = true
+display_name = "夔牛战鼓"
+description = "五行流派所需命中次数减少 1 次，最低 2 次。"
+effects = Array[ExtResource("1_xcyc6")]([SubResource("Resource_sitj3")])

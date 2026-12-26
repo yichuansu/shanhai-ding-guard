@@ -47,7 +47,38 @@ static func battle_for_node(run: RunState, lib: ContentLibrary, node_id: int) ->
 	var order := RngStream.new(RngStream.derive_seed(run.seed_value, "maps:%d" % run.act))
 	order.shuffle(maps)
 	var m: BattleMapDef = maps[run.map.nodes[node_id].layer % maps.size()]
-	return apply_map(battle, m, RngStream.new(RngStream.derive_seed(seed_value, "mirror")).chance(0.5))
+	var b := apply_map(battle, m, RngStream.new(RngStream.derive_seed(seed_value, "mirror")).chance(0.5))
+	var layout := run.map.nodes[node_id].layout()
+	if layout != MapNode.Layout.SINGLE:
+		_apply_routes(b, layout)
+	return b
+
+
+## 多路战场独立绘制道路和鼎位，不使用原单路地图的河段或烘焙路面。
+static func _apply_routes(b: BattleDef, layout: MapNode.Layout) -> void:
+	b.fords = PackedVector2Array()
+	var roads: Array[PackedVector2Array] = []
+	if layout == MapNode.Layout.MERGE:
+		var trunk := PackedVector2Array([Vector2(960,540), Vector2(1290,540), Vector2(1460,210), Vector2(1940,210), Vector2(2040,740), Vector2(1710,920), Vector2(1390,760)])
+		for y in [260,820]:
+			var branch := PackedVector2Array([Vector2(110,y),Vector2(420,y),Vector2(650,y+(-170 if y < 540 else 170)),Vector2(780,540)])
+			branch.append_array(trunk)
+			roads.append(branch)
+		b.slots = PackedVector2Array([Vector2(1050,405),Vector2(1580,640),Vector2(610,325),Vector2(610,755),Vector2(1080,715),Vector2(1670,370),Vector2(1830,565),Vector2(315,435)])
+	else:
+		# 西、东、北、南。前两路从两侧绕入，后两路直指鼎前。
+		roads = [
+			PackedVector2Array([Vector2(95,500),Vector2(390,500),Vector2(360,170),Vector2(810,200),Vector2(740,555),Vector2(1100,555)]),
+			PackedVector2Array([Vector2(2105,610),Vector2(1810,610),Vector2(1840,940),Vector2(1390,910),Vector2(1460,555),Vector2(1100,555)]),
+			PackedVector2Array([Vector2(1210,100),Vector2(1610,100),Vector2(1650,375),Vector2(1100,320),Vector2(1100,555)]),
+			PackedVector2Array([Vector2(990,1010),Vector2(590,1010),Vector2(550,735),Vector2(1100,790),Vector2(1100,555)])]
+		b.slots = PackedVector2Array([Vector2(940,430),Vector2(1260,680),Vector2(1250,440),Vector2(950,670),Vector2(580,375),Vector2(1620,735),Vector2(1410,210),Vector2(790,900)])
+	if b.mirrored:
+		for i in roads.size():
+			roads[i] = _mirror(roads[i],2200)
+		b.slots = _mirror(b.slots,2200)
+	b.path_points = roads.pop_front()
+	b.branches = roads
 
 
 ## 战斗的副本，路线和鼎位换成地图上的（mirrored 时左右翻转）。
@@ -80,13 +111,13 @@ static func apply_battle_result(run: RunState, lib: ContentLibrary, node_id: int
 	run.talismans = maxi(run.talismans - int(summary.get("talismans_spent", 0)), 0)
 	lines.append("获得贝币 %d" % shells)
 	_record_stats(run, summary, shells)
-	lines.append_array(Learning.apply_kills(run, lib, summary.get("kills", {})))
-	for id: StringName in summary.get("captured", []):
+	for id: StringName in summary.get("recruited", summary.get("captured", [])):
 		var name := beast_name(lib, id)
 		if run.add_beast(id) == null:
 			lines.append("%s 已记入图鉴，但阵容已满，只能放生" % name)
 		else:
 			lines.append("收服 %s" % name)
+	lines.append_array(Learning.apply_kills(run, lib, summary.get("kills", {})))
 	if not bool(summary.get("won", false)):
 		var node := run.map.nodes[node_id]
 		var leaks := {}
@@ -136,11 +167,24 @@ static func roll_reward(run: RunState, lib: ContentLibrary, node_id: int, unlock
 	var rng := RngStream.new(run.battle_seed(node_id)).derive("reward")
 	if run.map.nodes[node_id].type == MapNode.Type.ELITE:
 		var relics := unowned_relics(run, lib)
+		rng.shuffle(relics)
+		if run.map.nodes[node_id].phantom:
+			for id in lib.relic_ids():
+				if lib.relics[id].phantom_only and id not in run.relic_ids:
+					relics.push_front(id)
 		if not relics.is_empty():
-			rng.shuffle(relics)
 			return {"kind": "relic", "options": _strings(relics.slice(0, _choices(run))), "skip_shells": SKIP_REWARD_SHELLS * 2}
 	var pool := reward_pool(lib, unlocked)
 	rng.shuffle(pool)
+	if run.map.nodes[node_id].nest:
+		var pairs: Array[StringName] = []
+		for inst in run.roster:
+			if inst.tier == 1 and inst.beast_id in pool and inst.beast_id not in pairs:
+				pairs.append(inst.beast_id)
+		if not pairs.is_empty():
+			var match_id := pairs[rng.next_int(0, pairs.size() - 1)]
+			pool.erase(match_id)
+			pool.push_front(match_id)
 	return {"kind": "beast", "options": _strings(pool.slice(0, _choices(run))), "skip_shells": SKIP_REWARD_SHELLS}
 
 
@@ -188,7 +232,7 @@ static func reward_pool(lib: ContentLibrary, unlocked: Array[StringName]) -> Arr
 static func unowned_relics(run: RunState, lib: ContentLibrary) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for id in lib.relic_ids():
-		if not run.relic_ids.has(id):
+		if not run.relic_ids.has(id) and not lib.relics[id].phantom_only:
 			out.append(id)
 	return out
 

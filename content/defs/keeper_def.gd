@@ -13,6 +13,12 @@ extends Resource
 @export var passives: Array[EffectDef] = []
 @export var skill: SkillDef
 
+@export_group("战场")
+@export var attack_range := 172.0
+@export var attack_damage := 64.0
+@export var attack_ticks := 10
+@export var move_per_tick := 36.0
+
 @export_group("解锁")
 ## "" 一开始可用；"bestiary" 图鉴收录满 unlock_value 只；"defeat" 击败过首领 unlock_param。
 @export var unlock_kind: StringName = &""

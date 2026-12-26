@@ -44,6 +44,12 @@ func test_battle_for_node_is_deterministic_and_mirrors() -> void:
 		check_eq(m.region, run.region(), "地图属于本州")
 		check_eq(m.boss, n.type == MapNode.Type.BOSS, "首领战用首领地图")
 		var want := m.slots[0]
+		if n.layout() != MapNode.Layout.SINGLE:
+			var plain := RunRules.apply_map(lib.battles[a.id], m, false)
+			RunRules._apply_routes(plain, n.layout())
+			want = plain.slots[0]
+			check_eq(a.branches, b.branches, "分路可复现")
+			check(a.fords.is_empty(), "多路不继承旧河段")
 		if a.mirrored:
 			want.x = m.size.x - want.x
 		check_eq(a.slots[0], want, "镜像时鼎位左右翻转")

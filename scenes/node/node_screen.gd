@@ -362,7 +362,7 @@ func _beast_card(id: StringName) -> String:
 
 func _relic_card(id: StringName) -> String:
 	var r: RelicDef = Content.lib.relics.get(id)
-	return String(id) if r == null else "%s\n\n%s" % [r.display_name, r.description]
+	return String(id) if r == null else "%s%s\n\n%s" % ["幻影专属 · " if r.phantom_only else "", r.display_name, r.description]
 
 
 func _role(def: BeastDef) -> String:

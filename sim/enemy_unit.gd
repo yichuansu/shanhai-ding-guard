@@ -5,6 +5,7 @@ extends RefCounted
 var id := 0
 var def: BeastDef
 var wave_index := 0
+var lane := 0
 var max_hp := 1
 var hp := 1.0
 var distance := 0.0

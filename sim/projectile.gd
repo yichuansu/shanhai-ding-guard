@@ -4,6 +4,8 @@ extends RefCounted
 
 var id := 0
 var slot := 0
+var source: TowerUnit
+var style_intervals := {}
 var target_id := 0
 var position := Vector2.ZERO
 var prev_position := Vector2.ZERO
