@@ -74,6 +74,11 @@ var _lp_text := Callable()
 var _lp_start_ms := 0
 var _lp_origin := Vector2.ZERO
 var _lp_fired := false
+# 弹窗与 HUD 微动效状态：只在显隐切换或数值突变时触发，避免每帧重复重置 Tween
+var _build_panel_shown_slot := -1
+var _tower_panel_shown_slot := -1
+var _prev_formation_text := ""
+var _ui_tweens: Dictionary = {}  # Control → Tween
 
 
 func _ready() -> void:
@@ -124,22 +129,37 @@ func _react(events: Array[Dictionary]) -> void:
 	for ev in events:
 		match ev["type"]:
 			"hit":
-				Sfx.play("crit" if bool(ev.get("crit", false)) else "hit")
+				var is_crit := bool(ev.get("crit", false))
+				Sfx.play("crit" if is_crit else "hit")
+				if is_crit:
+					_shake = maxf(_shake, 0.14)
+			"splash":
+				_shake = maxf(_shake, 0.12)
 			"killed":
 				Sfx.play("kill")
 			"captured":
 				Sfx.play("capture")
 				_shake = maxf(_shake, 0.4)
+				_pulse_chip(_res_chip, Color(1.0, 0.96, 0.78, 1.0))
 			"leaked":
 				Sfx.play("leak")
 				_shake = 1.0
+				_pulse_chip(_res_chip, Color(1.0, 0.76, 0.72, 1.0))
 			"deployed", "recalled":
 				Sfx.play("deploy")
 			"upgraded":
 				Sfx.play("upgrade")
+				if _tower_panel != null and _tower_panel.visible:
+					_pulse_chip(_tower_panel, Color(1.0, 0.96, 0.80, 1.0))
 			"skill":
 				Sfx.play("skill")
-				_shake = maxf(_shake, 0.5)
+				var op := StringName(ev.get("op", &""))
+				if op == &"smite_strongest":
+					_shake = maxf(_shake, 0.72)
+				elif op == &"damage_area":
+					_shake = maxf(_shake, 0.6)
+				else:
+					_shake = maxf(_shake, 0.28)
 			"wave_called":
 				Sfx.play("wave")
 			"guard_broken":
@@ -712,6 +732,7 @@ func _on_build_pressed(uid: int) -> void:
 func _place_popup(panel: Control, world_pos: Vector2) -> void:
 	panel.reset_size()
 	var size := panel.size
+	panel.pivot_offset = size * 0.5
 	var xf := get_viewport().get_canvas_transform()
 	var gap := POPUP_GAP * xf.get_scale().y
 	var p := xf * world_pos - _hud.global_position
@@ -721,6 +742,43 @@ func _place_popup(panel: Control, world_pos: Vector2) -> void:
 	if y < (8.0 if _side_layout else TOP_BAR):
 		y = p.y + gap
 	panel.position = Vector2(clampf(x, 8.0, area.x - size.x - 8.0), clampf(y, 8.0, area.y - size.y - 8.0))
+
+
+## 弹窗弹性显现：短促克制的缩放回弹与淡入，复用同一控件前会先停掉旧 Tween。
+func _pop_panel(panel: Control, duration := 0.15) -> void:
+	_kill_ui_tween(panel)
+	panel.reset_size()
+	panel.pivot_offset = panel.size * 0.5
+	panel.scale = Vector2(0.88, 0.88)
+	panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	var tw := panel.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(panel, "scale", Vector2.ONE, duration).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate:a", 1.0, duration * 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_ui_tweens[panel] = tw
+
+
+## HUD 小条反馈微动效：用于成阵、收服、漏怪或升级时的轻弹与短暂染色。
+func _pulse_chip(panel: Control, tint: Color) -> void:
+	if panel == null or not is_instance_valid(panel):
+		return
+	_kill_ui_tween(panel)
+	panel.pivot_offset = panel.size * 0.5
+	panel.scale = Vector2.ONE
+	panel.modulate = tint
+	var tw := panel.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(panel, "scale", Vector2(1.07, 1.07), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "scale", Vector2.ONE, 0.16).set_delay(0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate", Color.WHITE, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_ui_tweens[panel] = tw
+
+
+func _kill_ui_tween(panel: Control) -> void:
+	var old: Variant = _ui_tweens.get(panel)
+	if old is Tween and (old as Tween).is_valid():
+		(old as Tween).kill()
+	_ui_tweens.erase(panel)
 
 
 func _beast_detail(inst: BeastInstance) -> String:
@@ -795,6 +853,7 @@ func _consume_long_press() -> bool:
 
 func _show_detail(anchor: Control, text: String) -> void:
 	_detail_label.text = text
+	var was_visible := _detail_panel.visible
 	_detail_panel.visible = true
 	_detail_panel.reset_size()
 	var size := _detail_panel.get_combined_minimum_size()
@@ -806,6 +865,12 @@ func _show_detail(anchor: Control, text: String) -> void:
 	if y < 8.0:
 		y = r.end.y + 12.0
 	_detail_panel.position = Vector2(x, clampf(y, 8.0, _hud.size.y - size.y - 8.0))
+	if not was_visible:
+		_kill_ui_tween(_detail_panel)
+		_detail_panel.modulate.a = 0.0
+		var tw := _detail_panel.create_tween()
+		tw.tween_property(_detail_panel, "modulate:a", 1.0, 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_ui_tweens[_detail_panel] = tw
 
 
 func _hide_detail() -> void:
@@ -871,8 +936,13 @@ func _refresh_hud() -> void:
 					active += 1
 			var suffix := "·专精" if BattleSim.Styles.MASTERY in sim.inscriptions else ""
 			parts.append("%s%s ×%d" % [sim.inscription_data(id)[0], suffix, active])
-	_formation_label.text = ("\n" if _side_layout else "　").join(parts)
+	var form_text := ("\n" if _side_layout else "　").join(parts)
+	_formation_label.text = form_text
 	_formation_chip.visible = not parts.is_empty()
+	if form_text != _prev_formation_text:
+		_prev_formation_text = form_text
+		if form_text != "":
+			_pulse_chip.call_deferred(_formation_chip, Color(1.0, 0.95, 0.76, 1.0))
 	_refresh_wave_panel()
 	_refresh_popups()
 
@@ -918,6 +988,8 @@ func _refresh_popups() -> void:
 	if selected_slot < 0:
 		_tower_panel.visible = false
 		_build_panel.visible = false
+		_build_panel_shown_slot = -1
+		_tower_panel_shown_slot = -1
 		return
 	var slot_pos := sim.battle.slots[selected_slot]
 	if not sim.towers.has(selected_slot):
@@ -926,18 +998,23 @@ func _refresh_popups() -> void:
 			_select_slot(-1)
 			return
 		_tower_panel.visible = false
+		_tower_panel_shown_slot = -1
 		_build_panel.visible = true
 		for uid: int in _build_buttons:
 			var inst := sim.instance_by_uid(uid)
 			var b: Button = _build_buttons[uid]
 			b.disabled = inst == null or sim.is_deployed(uid) or sim.spirit < sim.beast_def(inst.beast_id).deploy_cost
 		_place_popup(_build_panel, slot_pos)
+		if _build_panel_shown_slot != selected_slot:
+			_build_panel_shown_slot = selected_slot
+			_pop_panel(_build_panel)
 		return
 	if _build_slot == selected_slot:
 		# 刚从建造菜单部署上去：收起菜单，不自动弹升级
 		_select_slot(-1)
 		return
 	_build_panel.visible = false
+	_build_panel_shown_slot = -1
 	var t: TowerUnit = sim.towers[selected_slot]
 	_guard_row.visible = t.is_guard
 	_guard_button.disabled = not t.guard_active
@@ -961,6 +1038,9 @@ func _refresh_popups() -> void:
 		_upgrade_button.disabled = sim.spirit < cost
 	_recall_button.text = "收回 +%d" % sim.recall_refund(selected_slot)
 	_place_popup(_tower_panel, slot_pos)
+	if _tower_panel_shown_slot != selected_slot:
+		_tower_panel_shown_slot = selected_slot
+		_pop_panel(_tower_panel)
 
 
 func _selected_tower_detail() -> String:
@@ -989,6 +1069,7 @@ func _show_result() -> void:
 	if won and not sim.challenged.is_empty():
 		_result_details.text += "\n其中引劫奖励 %d 贝币" % (sim.challenged.size() * BattleSim.TRIAL_REWARD)
 	_result_panel.visible = true
+	_pop_panel.call_deferred(_result_panel, 0.22)
 	_select_slot(-1)
 	Sfx.play("victory" if won else "defeat")
 	Game.finish_battle(sim)
