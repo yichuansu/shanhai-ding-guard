@@ -546,9 +546,13 @@ func _fit_camera() -> void:
 
 ## 背景铺满的世界范围（镜头不能看出它的边）
 func _bg_rect() -> Rect2:
+	var bg: Texture2D = null
 	if sim.paths.size() > 1:
-		return Rect2(-500,-400,3200,1900)
-	var bg := BeastArt.map_background(sim.battle.map_id)
+		var m: BattleMapDef = Content.lib.maps.get(sim.battle.map_id)
+		var region := m.region if m != null else &"jizhou"
+		bg = BeastArt.multi_route_background(sim.paths.size(), region)
+	else:
+		bg = BeastArt.map_background(sim.battle.map_id)
 	if bg != null:
 		return BeastArt.map_background_rect(bg)
 	return Rect2(-300, -180, 2520, 1440)

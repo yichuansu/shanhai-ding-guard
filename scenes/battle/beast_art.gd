@@ -54,6 +54,16 @@ static func map_background(map_id: StringName) -> Texture2D:
 	return _load("res://art/backgrounds/maps/%s.jpg" % map_id)
 
 
+## 多路入口专用古籍舆图：按支路数（2=双路合流 merge，4=四方围鼎 siege）与州名查找，缺图时回退冀州。
+static func multi_route_background(lane_count: int, region: StringName) -> Texture2D:
+	var layout_key := "merge" if lane_count == 2 else "siege"
+	var reg_key := String(region) if region != &"" else "jizhou"
+	var tex := _load("res://art/backgrounds/maps/%s_%s.jpg" % [layout_key, reg_key])
+	if tex != null:
+		return tex
+	return _load("res://art/backgrounds/maps/%s_jizhou.jpg" % layout_key)
+
+
 ## 背景图在世界坐标里铺的范围（不论是否镜像都一样：镜像是绕地图中线翻转）。
 static func map_background_rect(tex: Texture2D) -> Rect2:
 	return Rect2(-MAP_BLEED, tex.get_size())

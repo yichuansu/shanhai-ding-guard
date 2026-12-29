@@ -56,6 +56,11 @@ func test_backgrounds_and_ui_textures() -> void:
 		var bg := BeastArt.map_background(id)
 		var want := m.size + BeastArt.MAP_BLEED * 2.0
 		check(bg != null and bg.get_size() == want, "地图 %s 有 %s 的背景" % [id, want])
+	var multi_want := Vector2(2200, 1080) + BeastArt.MAP_BLEED * 2.0
+	for region in Regions.ORDER:
+		for lanes in [2, 4]:
+			var mbg := BeastArt.multi_route_background(lanes, region)
+			check(mbg != null and mbg.get_size() == multi_want, "多路地图 %s/%d路 有 %s 的背景" % [region, lanes, multi_want])
 	check(BeastArt.paper_texture() != null, "有宣纸底图")
 	check(BeastArt.prop_texture("ding") != null, "有铜鼎图")
 	var theme: Theme = load("res://assets/ui_theme.tres")

@@ -539,7 +539,66 @@ def road(img, path, rng, seed=0, water=None, style=None):
     return apply_ink(img, brush_edge(core, seed + 4, width=3, scale=85), INK, 0.30)
 
 
-def edge_tufts(size, path, rng, count, water=None):
+def roads_multi(img, paths, rng, seed=0, style=None):
+    """多路合流 / 四方围鼎古道：先合并所有支路蒙版再统一铺路肩、干笔飞白与砂砾，交汇处浑然一体无接缝。"""
+    size = img.size
+    style = style or REGION_STYLE["jizhou"]
+    core_arr = np.zeros((size[1], size[0]), dtype=np.uint8)
+    shoulder_arr = np.zeros((size[1], size[0]), dtype=np.uint8)
+    for idx, p in enumerate(paths):
+        ph1, ph2 = rng.uniform(0, 6.3), rng.uniform(0, 6.3)
+        width = lambda s_, t, p1=ph1, p2=ph2: 64 + 8 * math.sin(s_ / 210 + p1) + 4 * math.sin(s_ / 67 + p2)
+        b_core = np.array(band(size, p, width))
+        b_sh = np.array(band(size, p, lambda s_, t, w=width: w(s_, t) + 38))
+        core_arr = np.maximum(core_arr, b_core)
+        shoulder_arr = np.maximum(shoulder_arr, b_sh)
+
+    core = ragged(Image.fromarray(core_arr), seed + 1)
+    shoulder = Image.fromarray(shoulder_arr).filter(ImageFilter.GaussianBlur(16))
+    img = apply_ink(img, shoulder, style["road_shoulder"], 0.34)
+
+    tone = 0.62 + 0.34 * noise_field(size, 64, seed + 2)
+    alpha = Image.fromarray((np.array(core, np.float32) * tone).astype(np.uint8))
+    img = apply_ink(img, alpha, style["road_core"])
+
+    # 路面细砂砾与青石板碎点
+    dots = ink_layer(size)
+    d = ImageDraw.Draw(dots)
+    cm = np.array(core)
+    for _ in range(7200):
+        x, y = rng.uniform(0, size[0] - 1), rng.uniform(0, size[1] - 1)
+        if cm[int(y), int(x)] > 170:
+            r = rng.uniform(0.8, 2.1)
+            d.ellipse([x - r, y - r * 0.75, x + r, y + r * 0.75], fill=rng.randint(35, 80))
+    img = apply_ink(img, dots, (124, 104, 74))
+
+    # 各支路断续车辙
+    ruts = ink_layer(size)
+    dr = ImageDraw.Draw(ruts)
+    gate = noise_field(size, 44, seed + 3)
+    for p in paths:
+        sm = resample(p, 6)
+        for side in (-12, 12):
+            seg = []
+            for i in range(1, len(sm) - 1):
+                (x0, y0, _a), (x1, y1, _b) = sm[i - 1], sm[i + 1]
+                ln = math.hypot(x1 - x0, y1 - y0) or 1
+                x, y = sm[i][0] - (y1 - y0) / ln * side, sm[i][1] + (x1 - x0) / ln * side
+                if 0 <= x < size[0] and 0 <= y < size[1] and gate[int(y), int(x)] > 0.46 and cm[int(y), int(x)] > 140:
+                    seg.append((x, y))
+                else:
+                    if len(seg) > 2:
+                        dr.line(seg, fill=105, width=2)
+                    seg = []
+            if len(seg) > 2:
+                dr.line(seg, fill=105, width=2)
+    img = apply_ink(img, ruts.filter(ImageFilter.GaussianBlur(1.1)), (146, 122, 86), 0.56)
+
+    # 路边干笔飞白
+    return apply_ink(img, brush_edge(core, seed + 4, width=3, scale=85), INK, 0.30), core
+
+
+def edge_tufts(size, path, rng, count, water=None, avoid_mask=None):
     """路边的草：三五成丛贴着路肩生长，让古道自然融进山野。"""
     layer = ink_layer(size)
     d = ImageDraw.Draw(layer)
@@ -548,9 +607,13 @@ def edge_tufts(size, path, rng, count, water=None):
         i = rng.randrange(1, len(sm) - 1)
         (x0, y0, _a), (x1, y1, _b) = sm[i - 1], sm[i + 1]
         ln = math.hypot(x1 - x0, y1 - y0) or 1
-        off = rng.choice((-1, 1)) * rng.uniform(32, 48)
+        off = rng.choice((-1, 1)) * rng.uniform(34, 50)
         x, y = sm[i][0] - (y1 - y0) / ln * off, sm[i][1] + (x1 - x0) / ln * off
-        if water is not None and 0 <= x < size[0] and 0 <= y < size[1] and water.getpixel((int(x), int(y))) > 20:
+        if not (0 <= x < size[0] and 0 <= y < size[1]):
+            continue
+        if water is not None and water.getpixel((int(x), int(y))) > 20:
+            continue
+        if avoid_mask is not None and avoid_mask.getpixel((int(x), int(y))) > 40:
             continue
         for k in range(rng.randint(3, 5)):
             dx = (k - 2) * 4
@@ -886,6 +949,164 @@ def build_map(m, seed):
     return vignette(img, region=m["region"])
 
 
+# 与 run/run_rules.gd::_apply_routes 严格保持同一套设计坐标（2200×1080）
+def _multi_route_specs():
+    merge_trunk = [(960, 540), (1290, 540), (1460, 210), (1940, 210), (2040, 740), (1710, 920), (1390, 760)]
+    merge_raw = [
+        [(110, 260), (420, 260), (650, 90), (780, 540)] + merge_trunk,
+        [(110, 820), (420, 820), (650, 990), (780, 540)] + merge_trunk,
+    ]
+    merge_slots = [
+        (1050, 405), (1580, 640), (610, 325), (610, 755),
+        (1080, 715), (1670, 370), (1830, 565), (315, 435),
+    ]
+    siege_raw = [
+        [(95, 500), (390, 500), (360, 170), (810, 200), (740, 555), (1100, 555)],
+        [(2105, 610), (1810, 610), (1840, 940), (1390, 910), (1460, 555), (1100, 555)],
+        [(1210, 100), (1610, 100), (1650, 375), (1100, 320), (1100, 555)],
+        [(990, 1010), (590, 1010), (550, 735), (1100, 790), (1100, 555)],
+    ]
+    siege_slots = [
+        (940, 430), (1260, 680), (1250, 440), (950, 670),
+        (580, 375), (1620, 735), (1410, 210), (790, 900),
+    ]
+
+    def shift(pts):
+        return [(x + OX, y + OY) for x, y in pts]
+
+    def shift_peaks(items):
+        return [(x + OX, y + OY, w, h) for x, y, w, h in items]
+
+    def shift_woods(items):
+        return [(x + OX, y + OY, r) for x, y, r in items]
+
+    return [
+        {
+            "id": "merge_jizhou", "region": "jizhou", "size": (2200, 1080),
+            "paths": [smooth(shift(r)) for r in merge_raw],
+            "extend_entries": [True, True],
+            "slots": shift(merge_slots),
+            "peaks": shift_peaks([
+                (210, 665, 320, 125),
+                (1140, 210, 420, 175),
+                (2210, 240, 360, 165),
+                (2180, 1040, 380, 160),
+                (940, 1070, 380, 150),
+            ]),
+            "woods": shift_woods([
+                (140, 585, 105), (1050, 200, 140), (1320, 990, 140), (2130, 440, 120), (470, 560, 100),
+            ]),
+        },
+        {
+            "id": "merge_qingzhou", "region": "qingzhou", "size": (2200, 1080),
+            "paths": [smooth(shift(r)) for r in merge_raw],
+            "extend_entries": [True, True],
+            "slots": shift(merge_slots),
+            "peaks": shift_peaks([
+                (220, 665, 330, 130),
+                (1160, 205, 440, 185),
+                (2200, 240, 370, 175),
+                (2180, 1045, 390, 165),
+                (960, 1075, 390, 155),
+            ]),
+            "woods": shift_woods([
+                (145, 585, 110), (1080, 205, 145), (1310, 985, 145), (2135, 450, 125), (480, 555, 105),
+            ]),
+        },
+        {
+            "id": "siege_jizhou", "region": "jizhou", "size": (2200, 1080),
+            "paths": [smooth(shift(r)) for r in siege_raw],
+            "extend_entries": [True, True, False, False],
+            "slots": shift(siege_slots),
+            "peaks": shift_peaks([
+                (130, 250, 360, 155),
+                (2060, 250, 380, 165),
+                (140, 980, 400, 165),
+                (2080, 990, 390, 165),
+                (860, 165, 360, 145),
+                (1360, 1050, 360, 145),
+            ]),
+            "woods": shift_woods([
+                (210, 820, 140), (1990, 310, 140), (830, 175, 125), (1390, 960, 125), (150, 300, 120), (2050, 830, 125),
+            ]),
+        },
+        {
+            "id": "siege_qingzhou", "region": "qingzhou", "size": (2200, 1080),
+            "paths": [smooth(shift(r)) for r in siege_raw],
+            "extend_entries": [True, True, False, False],
+            "slots": shift(siege_slots),
+            "peaks": shift_peaks([
+                (140, 255, 370, 165),
+                (2050, 245, 390, 170),
+                (150, 985, 410, 170),
+                (2070, 990, 400, 170),
+                (850, 170, 370, 150),
+                (1370, 1050, 370, 150),
+            ]),
+            "woods": shift_woods([
+                (215, 825, 145), (1985, 315, 145), (840, 180, 130), (1380, 955, 130), (155, 305, 125), (2045, 835, 130),
+            ]),
+        },
+    ]
+
+
+def build_multi_map(spec, seed):
+    style = REGION_STYLE.get(spec["region"], REGION_STYLE["jizhou"])
+    rng = random.Random(seed)
+    W, H = spec["size"][0] + 2 * BLEED_X, spec["size"][1] + 2 * BLEED_Y
+    paths, slots = spec["paths"], spec["slots"]
+    extend_flags = spec.get("extend_entries", [True] * len(paths))
+    img = paper(W, H, seed, tint=style["paper_tint"])
+
+    # 山体与林木自动避开全部支路、8 座鼎位以及终点铜鼎区域
+    avoid = ink_layer((W, H))
+    da = ImageDraw.Draw(avoid)
+    near = ink_layer((W, H))
+    dn = ImageDraw.Draw(near)
+    entries = []
+    for idx, p in enumerate(paths):
+        entry = (_extend(p[:2], 900)[:2] + p[1:]) if extend_flags[idx] else list(p)
+        entries.append(entry)
+        da.line(entry, fill=255, width=210, joint="curve")
+        dn.line(entry, fill=255, width=145, joint="curve")
+    for (x, y) in slots:
+        da.ellipse([x - 108, y - 98, x + 108, y + 138], fill=255)
+        dn.ellipse([x - 74, y - 62, x + 74, y + 82], fill=255)
+    ding = paths[0][-1]
+    da.ellipse([ding[0] - 125, ding[1] - 115, ding[0] + 125, ding[1] + 135], fill=255)
+    dn.ellipse([ding[0] - 95, ding[1] - 85, ding[0] + 95, ding[1] + 105], fill=255)
+
+    if style["fields"]:
+        rows = ink_layer((W, H))
+        dr = ImageDraw.Draw(rows)
+        for _k in range(7):
+            fx, fy = rng.uniform(220, W - 440), rng.uniform(200, H - 320)
+            for j in range(7):
+                dr.line([(fx, fy + j * 15), (fx + 230, fy + j * 15 - 26)], fill=62, width=3)
+        rows_arr = np.array(rows) * (np.array(avoid) == 0)
+        img = apply_ink(img, Image.fromarray(rows_arr.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5)), style["field"], 0.72)
+
+    wash, ridges, moss = mountains((W, H), avoid, rng, 14, spec["peaks"])
+    img = apply_ink(img, wash, style["mountain_wash"], 0.85)
+    img = apply_ink(img, ridges, style["mountain_ridge"], 0.62)
+    img = apply_ink(img, moss, style["mountain_ridge"], 0.55)
+
+    trunks, leaf_wash, leaf_ink = trees((W, H), spec["woods"], avoid, rng)
+    img = apply_ink(img, leaf_wash, style["tree_leaf"], 0.76)
+    img = apply_ink(img, leaf_ink, INK, 0.55)
+    img = apply_ink(img, trunks, INK, 0.75)
+
+    img = apply_ink(img, tufts((W, H), near, rng, int(W * H / 11500), seed=seed), (74, 82, 64), 0.62)
+
+    img, road_core = roads_multi(img, entries, rng, seed, style=style)
+    # 沿各条古道边缘补草簇，避开其他路面与青石祭台
+    tuft_block = Image.fromarray(np.maximum(np.array(road_core), np.array(near.filter(ImageFilter.MinFilter(15)))))
+    for p in paths:
+        img = apply_ink(img, edge_tufts((W, H), p, rng, int(len(p) * 0.55), avoid_mask=road_core), (70, 80, 62), 0.56)
+    img = platforms(img, slots, rng)
+    return vignette(img, region=spec["region"])
+
+
 def main():
     out = ROOT / "art" / "backgrounds" / "maps"
     out.mkdir(parents=True, exist_ok=True)
@@ -897,6 +1118,12 @@ def main():
         img = build_map(m, seed=sum(map(ord, m["id"])))
         img.save(out / f"{m['id']}.jpg", quality=88)
         print(f"{m['id']} ({m['region']}) → {out / (m['id'] + '.jpg')}")
+    for spec in _multi_route_specs():
+        if only and spec["id"] not in only:
+            continue
+        img = build_multi_map(spec, seed=sum(map(ord, spec["id"])) * 3 + 17)
+        img.save(out / f"{spec['id']}.jpg", quality=88)
+        print(f"{spec['id']} ({spec['region']}) → {out / (spec['id'] + '.jpg')}")
     if not only:
         paper(1920, 1080, 7).save(ROOT / "art" / "backgrounds" / "paper.jpg", quality=90)
         print("宣纸底 → art/backgrounds/paper.jpg")

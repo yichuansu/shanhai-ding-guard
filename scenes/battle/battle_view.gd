@@ -432,21 +432,34 @@ func _release(s: BeastSprite) -> void:
 	_pool.append(s)
 
 
+func _current_map_bg() -> Texture2D:
+	if sim == null:
+		return null
+	if sim.paths.size() > 1:
+		var m: BattleMapDef = Content.lib.maps.get(sim.battle.map_id)
+		var region := m.region if m != null else &"jizhou"
+		return BeastArt.multi_route_background(sim.paths.size(), region)
+	return BeastArt.map_background(sim.battle.map_id)
+
+
 func _draw() -> void:
 	if sim == null:
 		return
 	var a := clock.alpha() if clock != null else 1.0
 	var now := float(sim.tick) + a
-	var bg := BeastArt.map_background(sim.battle.map_id)
+	var bg := _current_map_bg()
 	draw_rect(Rect2(Vector2(-1200, -800), Vector2(4800, 2700)), PAPER)
-	if sim.paths.size() > 1:
-		_draw_routes()
-	elif bg != null:
+	if bg != null:
 		var rect := BeastArt.map_background_rect(bg)
 		if sim.battle.mirrored:
 			draw_set_transform(Vector2(rect.size.x - 2.0 * BeastArt.MAP_BLEED.x, 0), 0.0, Vector2(-1, 1))
 		draw_texture_rect(bg, rect, false)
 		draw_set_transform(Vector2.ZERO)
+		if sim.paths.size() > 1:
+			_draw_route_markers()
+	elif sim.paths.size() > 1:
+		_draw_routes_fallback()
+		_draw_route_markers()
 	else:
 		draw_polyline(sim.path.points, PATH_COLOR, 56.0, true)
 	_draw_formation_links()
@@ -626,24 +639,12 @@ func _draw_ding() -> void:
 
 
 func _draw_slots() -> void:
-	var has_bg := sim.paths.size() == 1 and BeastArt.map_background(sim.battle.map_id) != null
+	var has_bg := _current_map_bg() != null
 	for i in sim.battle.slots.size():
 		var pos := sim.battle.slots[i]
 		var free := not sim.towers.has(i)
 		if not has_bg:
-			draw_set_transform(pos+Vector2(0,17),0,Vector2(1,0.55))
-			draw_circle(Vector2(0,13),54,Color("766853"))
-			draw_circle(Vector2.ZERO,54,Color("e0d2b5"))
-			for r in [39,53]:
-				draw_arc(Vector2.ZERO,r,0,TAU,48,SLOT_COLOR,3,true)
-			draw_set_transform(Vector2.ZERO)
-		if free:
-			var ink := Color("31534b",0.88) if i != hover_slot else Color("a05720")
-			var mark := pos + Vector2(0,17)
-			draw_circle(mark,17,Color("faf3e1",0.92))
-			draw_arc(mark,17,0,TAU,36,ink,2.0,true)
-			for axis in [Vector2.UP,Vector2.RIGHT]:
-				draw_line(mark-axis*9,mark+axis*9,ink,3.4,true)
+			draw_arc(pos, 42.0, 0.0, TAU, 40, SLOT_COLOR, 4.0)
 		if i == selected_slot and free:
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)
 			draw_set_transform(pos + Vector2(0, 22), 0.0, Vector2(1.0, 0.52))
@@ -1111,45 +1112,59 @@ func _quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:
 	return p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
 
 
-## 多路地形直接沿模拟曲线铺路。先画所有路肩，再画路面，交汇处不留分界。
-func _draw_routes() -> void:
-	var paper := BeastArt.paper_texture()
-	if paper != null:
-		draw_texture_rect(paper,Rect2(-500,-400,3200,1900),false)
+## 多路古籍舆图缺图时的灰盒兜底绘制。
+func _draw_routes_fallback() -> void:
+	for road in sim.paths:
+		draw_polyline(road.points, PATH_COLOR, 56.0, true)
+
+
+## 多路入口动态注记：克制的古舆图行军箭翎 + 活跃朱砂关防印 / 休眠淡墨石拓界印。
+func _draw_route_markers() -> void:
 	var merge := sim.paths.size() == 2
-	var hills := [Vector2(310,620),Vector2(1180,205),Vector2(2100,1020)] if merge else [Vector2(160,930),Vector2(2010,400),Vector2(950,120)]
-	for p: Vector2 in hills:
-		if sim.battle.mirrored:
-			p.x = 2200-p.x
-		for i in 4:
-			var foot := p+Vector2((i-2)*84, sin(i*2.0)*38)
-			var peak := foot+Vector2(-25,-115-45*sin(i*4.0))
-			var ridge := PackedVector2Array([foot+Vector2(-130,0),peak.lerp(foot,0.4)+Vector2(-42,0),peak,peak.lerp(foot,0.5)+Vector2(75,0),foot+Vector2(130,0)])
-			draw_colored_polygon(ridge,Color("47645118"))
-			draw_polyline(ridge,Color("344d4240"),2,true)
-			draw_line(peak,foot+Vector2(12,-20),Color("344d4230"),2,true)
-	for width in [74,67,57]:
-		var ink := Color("c9b58b") if width == 74 else (Color("e2cda5") if width == 67 else Color("edd9b5"))
-		for road in sim.paths:
-			draw_polyline(road.points,ink,width,true)
-	var open := sim.battle.entrance_ids(sim.current_wave_number()-1)
+	var open := sim.battle.entrance_ids(sim.current_wave_number() - 1)
 	for i in sim.paths.size():
 		var road := sim.paths[i]
 		var origin := road.points[0]
 		var lit := i in open
-		var color := Color("a63d2d") if lit else Color("817965")
-		for d in range(130,int(road.length)-100,185):
-			if merge and i == 1 and road.position_at(d).distance_to(sim.path.position_at(d)) < 50:
+		# 1. 古舆图路面行军箭翎（双羽燕尾 + 淡流向呼吸，不破坏路面肌理）
+		var idx := 0
+		for d in range(140, int(road.length) - 110, 210):
+			if merge and i == 1 and road.position_at(d).distance_to(sim.path.position_at(d)) < 50.0:
 				break
-			var point := road.position_at(d)
-			var dir := (road.position_at(d+5)-point).normalized()
-			var cross := dir.orthogonal()*10
-			draw_polyline(PackedVector2Array([point-dir*8+cross,point+dir*5,point-dir*8-cross]),Color("99734588"),4,true)
+			var pt := road.position_at(d)
+			var dir := (road.position_at(d + 6.0) - pt).normalized()
+			var cross := dir.orthogonal()
+			var wave_pulse := 0.5 + 0.5 * sin(_time * 3.2 - float(idx) * 0.75)
+			var col := Color("9e452f", 0.34 + 0.24 * wave_pulse) if lit else Color("786649", 0.22)
+			# 细箭头锋 + 后掠双羽
+			draw_polyline(PackedVector2Array([pt - dir * 8.0 + cross * 9.0, pt + dir * 7.0, pt - dir * 8.0 - cross * 9.0]), col, 2.4, true)
+			draw_line(pt - dir * 13.0, pt + dir * 5.0, Color(col, col.a * 0.8), 1.8, true)
+			idx += 1
+
+		# 2. 古籍关防入口方印：活跃朱砂印（带外扩金朱方环呼吸）/ 休眠淡墨石拓阴刻方印
+		var half := 26.0
+		var box := Rect2(origin - Vector2(half, half), Vector2(half * 2.0, half * 2.0))
 		if lit:
-			draw_arc(origin,42+5*sin(_time*4),0,TAU,48,Color(color,0.5),3,true)
-		draw_circle(origin,34,color)
-		draw_arc(origin,29,0,TAU,48,Color("f8e4b8"),2,true)
-		draw_string(FONT,origin+Vector2(-30,11),sim.battle.entrance_name(i),HORIZONTAL_ALIGNMENT_CENTER,60,30,Color.WHITE)
+			var pulse := fmod(_time * 0.85, 1.0)
+			var grow := 4.0 + pulse * 14.0
+			var pa := (1.0 - pulse) * 0.58
+			draw_rect(box.grow(grow), Color("a63829", pa), false, 2.5)
+			# 柔和印底落影
+			draw_rect(Rect2(box.position + Vector2(2, 3), box.size), Color("2b1e16", 0.28), true)
+			# 深朱砂印身 + 宣纸外框 + 鎏金内框 + 四角古刻金钉
+			draw_rect(box, Color("a63829", 0.94), true)
+			draw_rect(box, Color("3c1c16", 0.85), false, 2.2)
+			draw_rect(box.grow(-4.0), Color("f6e6c2", 0.78), false, 1.5)
+			for cx: float in [box.position.x + 7.0, box.end.x - 7.0]:
+				for cy: float in [box.position.y + 7.0, box.end.y - 7.0]:
+					draw_circle(Vector2(cx, cy), 1.6, Color("f6e6c2", 0.8))
+			draw_string(FONT, origin + Vector2(-26, 10), sim.battle.entrance_name(i), HORIZONTAL_ALIGNMENT_CENTER, 52, 28, Color("fbf3df"))
+		else:
+			draw_rect(Rect2(box.position + Vector2(1.5, 2.5), box.size), Color("2b261e", 0.16), true)
+			draw_rect(box, Color(0.92, 0.88, 0.80, 0.88), true)
+			draw_rect(box, Color("5a5448", 0.82), false, 2.0)
+			draw_rect(box.grow(-4.0), Color("7a7160", 0.52), false, 1.2)
+			draw_string(FONT, origin + Vector2(-26, 10), sim.battle.entrance_name(i), HORIZONTAL_ALIGNMENT_CENTER, 52, 28, Color("4a453b"))
 
 
 func hero_center() -> Vector2:
